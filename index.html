@@ -3,18 +3,20 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>माझा स्कॅनर Pro (100% Cloud: Cloudinary + Supabase)</title>
+  <title>माझा स्कॅनर Pro (Hybrid: Offline + Cloud Auto-Sync)</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
     :root {
       --bg: #f1f5f9; --card: #ffffff; --text: #0f172a; --muted: #64748b;
       --primary: #0d9488; --primary-dark: #0f766e; --border: #cbd5e1; --danger: #ef4444;
+      --warn: #d97706;
       --font-size: 15px;
     }
     body.dark {
       --bg: #0f172a; --card: #1e293b; --text: #f8fafc; --muted: #94a3b8;
       --primary: #14b8a6; --primary-dark: #0d9488; --border: #334155;
+      --warn: #f59e0b;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
     body { background: var(--bg); color: var(--text); font-size: var(--font-size); padding-bottom: 90px; transition: background 0.2s, color 0.2s; }
@@ -24,7 +26,7 @@
       display: flex; justify-content: space-between; align-items: center;
       position: sticky; top: 0; z-index: 100; box-shadow: 0 2px 8px rgba(0,0,0,0.18);
     }
-    header h1 { font-size: 1.05em; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    header h1 { font-size: 1.02em; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .header-actions { display: flex; gap: 6px; align-items: center; }
     .icon-btn {
       background: rgba(255,255,255,0.18); border: none; color: #fff;
@@ -33,9 +35,14 @@
 
     .status-bar {
       background: var(--card); padding: 8px 14px; border-bottom: 1px solid var(--border);
-      display: flex; justify-content: space-between; align-items: center; font-size: 0.76em; color: var(--muted);
+      display: flex; justify-content: space-between; align-items: center; font-size: 0.76em; color: var(--muted); gap: 8px;
     }
     .cloud-badge { font-weight: 700; color: var(--primary); }
+    .cloud-badge.offline { color: var(--warn); }
+    .sync-btn {
+      background: var(--warn); color: #fff; border: none; border-radius: 6px;
+      padding: 3px 8px; font-size: 0.9em; font-weight: 700; cursor: pointer; display: none;
+    }
     .container { padding: 12px; max-width: 760px; margin: 0 auto; }
 
     .tools-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
@@ -72,8 +79,9 @@
     .doc-thumb { width: 58px; height: 74px; object-fit: cover; border-radius: 6px; border: 1px solid var(--border); background: #fff; }
     .doc-info { flex: 1; min-width: 0; }
     .doc-name { font-weight: 700; font-size: 0.95em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .doc-meta { font-size: 0.76em; color: var(--muted); margin-top: 3px; display: flex; gap: 8px; align-items: center; }
+    .doc-meta { font-size: 0.76em; color: var(--muted); margin-top: 3px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
     .page-badge { border: 1px solid var(--muted); padding: 1px 6px; border-radius: 4px; font-size: 0.74em; font-weight: 700; }
+    .pending-tag { background: #fef3c7; color: #b45309; padding: 1px 6px; border-radius: 4px; font-size: 0.72em; font-weight: 700; }
 
     .fab {
       position: fixed; bottom: 20px; right: 18px; width: 58px; height: 58px;
@@ -217,8 +225,11 @@
 </header>
 
 <div class="status-bar">
-  <span id="cloudStatus" class="cloud-badge">🔄 Cloud जोडत आहे...</span>
-  <span id="storageStats">0 फाइल्स • 0 MB लोकल</span>
+  <div style="display:flex; align-items:center; gap:6px;">
+    <span id="cloudStatus" class="cloud-badge">🔄 सुरू होत आहे...</span>
+    <button id="manualSyncBtn" class="sync-btn" onclick="syncPendingQueue()">🔄 सिंक करा</button>
+  </div>
+  <span id="storageStats">0 फाइल्स</span>
 </div>
 
 <div class="container">
@@ -239,7 +250,7 @@
     </div>
   </div>
 
-  <div id="docList" class="doc-list"><div class="loader">☁️ क्लाउडवरून डॉक्युमेंट्स आणत आहे...</div></div>
+  <div id="docList" class="doc-list"><div class="loader">📂 डॉक्युमेंट्स लोड होत आहेत...</div></div>
 </div>
 
 <button class="fab" onclick="openCamera(null, 'Docs')">📷</button>
@@ -250,7 +261,7 @@
 <!-- Uploading Spinner -->
 <div class="upload-overlay" id="uploadOverlay">
   <div class="spinner"></div>
-  <div id="uploadMsg" style="font-weight:700; font-size:0.95em;">☁️ Cloudinary वर अपलोड होत आहे...</div>
+  <div id="uploadMsg" style="font-weight:700; font-size:0.95em;">प्रक्रिया सुरू आहे...</div>
 </div>
 
 <!-- 1. Document Inside Grid View -->
@@ -425,7 +436,7 @@
 
 <script>
   // =====================================================================
-  // १. तुमचे CLOUDINARY आणि SUPABASE सेटिंग्ज (100% Cloud-Only)
+  // १. तुमचे CLOUDINARY आणि SUPABASE सेटिंग्ज (Hybrid: Offline + Auto Sync)
   // =====================================================================
   const CLOUDINARY_CLOUD_NAME = "yacjdc50";
   const CLOUDINARY_UPLOAD_PRESET = "myscanner_preset";
@@ -433,7 +444,85 @@
   const SUPABASE_URL = "https://nizspydllpdhdlcgjuzk.supabase.co";
   const SUPABASE_ANON_KEY = "sb_publishable_NAjX6eUOAc6DMMbWTPP1Qw_X_rztSnj";
 
-  const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+  const sb = window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
+
+  // =====================================================================
+  // २. लोकल IndexedDB कॅश आणि ऑफलाईन क्यू (जागा वाचवण्यासाठी सिंक झाल्यावर डेटा क्लिअर)
+  // =====================================================================
+  const DB_NAME = "MyScannerHybridDB";
+  const DB_VERSION = 1;
+  let localDB = null;
+
+  function openLocalDB() {
+    return new Promise((resolve) => {
+      if (localDB) return resolve(localDB);
+      const req = indexedDB.open(DB_NAME, DB_VERSION);
+      req.onupgradeneeded = (e) => {
+        const db = e.target.result;
+        if (!db.objectStoreNames.contains("docs_cache")) {
+          db.createObjectStore("docs_cache", { keyPath: "id" });
+        }
+        if (!db.objectStoreNames.contains("pending_deletes")) {
+          db.createObjectStore("pending_deletes", { keyPath: "id" });
+        }
+      };
+      req.onsuccess = () => { localDB = req.result; resolve(localDB); };
+      req.onerror = () => resolve(null);
+    });
+  }
+
+  async function saveDocsCache(docsArr) {
+    const db = await openLocalDB();
+    if (!db) return;
+    return new Promise((resolve) => {
+      const tx = db.transaction("docs_cache", "readwrite");
+      const store = tx.objectStore("docs_cache");
+      store.clear();
+      docsArr.forEach(d => store.put(d));
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  }
+
+  async function loadDocsCache() {
+    const db = await openLocalDB();
+    if (!db) return [];
+    return new Promise((resolve) => {
+      const tx = db.transaction("docs_cache", "readonly");
+      const req = tx.objectStore("docs_cache").getAll();
+      req.onsuccess = () => {
+        const res = req.result || [];
+        res.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+        resolve(res);
+      };
+      req.onerror = () => resolve([]);
+    });
+  }
+
+  async function addPendingDelete(id) {
+    const db = await openLocalDB();
+    if (!db) return;
+    const tx = db.transaction("pending_deletes", "readwrite");
+    tx.objectStore("pending_deletes").put({ id: String(id) });
+  }
+
+  async function getPendingDeletes() {
+    const db = await openLocalDB();
+    if (!db) return [];
+    return new Promise((resolve) => {
+      const tx = db.transaction("pending_deletes", "readonly");
+      const req = tx.objectStore("pending_deletes").getAll();
+      req.onsuccess = () => resolve((req.result || []).map(x => String(x.id)));
+      req.onerror = () => resolve([]);
+    });
+  }
+
+  async function removePendingDelete(id) {
+    const db = await openLocalDB();
+    if (!db) return;
+    const tx = db.transaction("pending_deletes", "readwrite");
+    tx.objectStore("pending_deletes").delete(String(id));
+  }
 
   let folders = JSON.parse(localStorage.getItem('csFoldersAll') || '["personal","hospital","auto renew document","passbook","Marathi books lessons"]');
   let docs = [];
@@ -445,6 +534,7 @@
   let camStream = null;
   let currentCamMode = 'Docs';
   let shareFormat = 'pdf';
+  let isSyncing = false;
 
   let idStep = 0, idFrontDataUrl = null;
   let docSelectMode = false, selectedDocIds = new Set();
@@ -495,8 +585,28 @@
     return `${prefix} ${p(n.getDate())}-${p(n.getMonth()+1)}-${n.getFullYear()} ${p(n.getHours())}.${p(n.getMinutes())}`;
   }
 
+  function getPendingCount() {
+    let count = 0;
+    docs.forEach(d => {
+      if (d.pendingMeta || d.pages.some(p => p.pending || (p.url && p.url.startsWith('data:')))) {
+        count++;
+      }
+    });
+    return count;
+  }
+
+  function updateStatusUI(statusText, isOffline = false) {
+    const badge = document.getElementById('cloudStatus');
+    const syncBtn = document.getElementById('manualSyncBtn');
+    const pending = getPendingCount();
+    badge.textContent = statusText;
+    badge.classList.toggle('offline', isOffline);
+    syncBtn.style.display = (pending > 0) ? 'inline-block' : 'none';
+    if (pending > 0) syncBtn.textContent = `🔄 सिंक (${pending})`;
+  }
+
   // =====================================================================
-  // २. CLOUDINARY UPLOAD HELPER
+  // ३. CLOUDINARY UPLOAD HELPER
   // =====================================================================
   async function uploadToCloudinary(dataUrl) {
     const formData = new FormData();
@@ -512,43 +622,127 @@
   }
 
   // =====================================================================
-  // ३. SUPABASE CLOUD SYNC & REAL-TIME LISTENER
+  // ४. SUPABASE CLOUD SYNC + AUTO-SYNC PENDING QUEUE
   // =====================================================================
   async function fetchCloudDocs() {
+    if (!navigator.onLine || !sb) {
+      updateStatusUI('📴 ऑफलाईन मोड (फोनवर सेव्ह)', true);
+      return;
+    }
     try {
-      document.getElementById('cloudStatus').textContent = '🔄 सिंक होत आहे...';
       const { data, error } = await sb.from('documents').select('*').order('created_at', { ascending: false });
       if (error) throw error;
-      docs = (data || []).map(row => ({
-        id: String(row.id),
-        name: row.name,
-        folder: row.folder,
-        createdAt: Number(row.created_at),
-        pages: Array.isArray(row.pages) ? row.pages : []
-      }));
+      const pendingDeletes = new Set(await getPendingDeletes());
+      const cloudDocs = (data || [])
+        .filter(row => !pendingDeletes.has(String(row.id)))
+        .map(row => ({
+          id: String(row.id),
+          name: row.name,
+          folder: row.folder,
+          createdAt: Number(row.created_at),
+          pages: Array.isArray(row.pages) ? row.pages : [],
+          pendingMeta: false
+        }));
+
+      // लोकलमधील अपलोड बाकी असलेली कागदपत्रे सुरक्षित ठेवणे
+      const localPendingDocs = docs.filter(d =>
+        d.pendingMeta || d.pages.some(p => p.pending || (p.url && p.url.startsWith('data:')))
+      );
+      const pendingIds = new Set(localPendingDocs.map(d => String(d.id)));
+      docs = [...localPendingDocs, ...cloudDocs.filter(cd => !pendingIds.has(String(cd.id)))];
+      docs.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+      await saveDocsCache(docs);
       renderDocs();
       if (activeDocId) renderDocDetail();
-      document.getElementById('cloudStatus').textContent = '☁️ Cloud सिंक सुरू';
+      const pendingCnt = getPendingCount();
+      if (pendingCnt > 0) {
+        updateStatusUI(`⏳ ${pendingCnt} सिंक बाकी`, true);
+      } else {
+        updateStatusUI('☁️ Cloud सिंक सुरू', false);
+      }
     } catch (e) {
-      document.getElementById('cloudStatus').textContent = '⚠️ कनेक्शन तपासा';
-      document.getElementById('docList').innerHTML = `<div class="loader">❌ Supabase जोडता आले नाही: ${e.message}</div>`;
+      updateStatusUI('📴 ऑफलाईन / कनेक्शन तपासा', true);
+    }
+  }
+
+  async function syncPendingQueue() {
+    if (isSyncing || !navigator.onLine || !sb) return;
+    isSyncing = true;
+    try {
+      // 1. बाकी असलेले Deletes पूर्ण करा
+      const delIds = await getPendingDeletes();
+      for (const id of delIds) {
+        await sb.from('documents').delete().eq('id', String(id));
+        await removePendingDelete(id);
+      }
+
+      // 2. बाकी असलेले फोटो व फाइल्स Cloudinary + Supabase वर अपलोड करा
+      let uploadedAny = false;
+      for (const doc of docs) {
+        let docModified = Boolean(doc.pendingMeta);
+        for (let i = 0; i < doc.pages.length; i++) {
+          const p = doc.pages[i];
+          if (p.pending || (p.url && p.url.startsWith('data:'))) {
+            updateStatusUI(`⬆️ अपलोड होत आहे (${doc.name})...`, false);
+            const up = await uploadToCloudinary(p.url);
+            doc.pages[i] = {
+              url: up.url,
+              corners: p.corners,
+              filter: p.filter,
+              sizeKB: up.sizeKB,
+              pending: false
+            };
+            docModified = true;
+          }
+        }
+        if (docModified) {
+          await saveDocToSupabase(doc);
+          doc.pendingMeta = false;
+          uploadedAny = true;
+        }
+      }
+
+      if (uploadedAny) {
+        await saveDocsCache(docs);
+        renderDocs();
+        if (activeDocId) renderDocDetail();
+      }
+      updateStatusUI('☁️ Cloud सिंक सुरू', false);
+    } catch (e) {
+      updateStatusUI('⚠️ सिंक अपूर्ण (पुन्हा प्रयत्न करा)', true);
+    } finally {
+      isSyncing = false;
     }
   }
 
   function startRealtimeSync() {
+    if (!sb) return;
     sb.channel('documents-changes')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'documents' }, () => {
-        fetchCloudDocs();
+        if (navigator.onLine) fetchCloudDocs();
       })
       .subscribe();
   }
 
+  window.addEventListener('online', async () => {
+    updateStatusUI('🔄 इंटरनेट आले — सिंक होत आहे...', false);
+    await syncPendingQueue();
+    await fetchCloudDocs();
+  });
+  window.addEventListener('offline', () => {
+    updateStatusUI('📴 ऑफलाईन मोड (फोनवर सेव्ह)', true);
+  });
+
   async function saveDocToSupabase(docObj) {
+    const cleanPages = docObj.pages.map(p => ({
+      url: p.url, corners: p.corners, filter: p.filter, sizeKB: p.sizeKB
+    }));
     const payload = {
       id: String(docObj.id),
       name: docObj.name,
       folder: docObj.folder,
-      pages: docObj.pages,
+      pages: cleanPages,
       created_at: docObj.createdAt
     };
     const { error } = await sb.from('documents').upsert(payload, { onConflict: 'id' });
@@ -590,15 +784,20 @@
   async function deleteSelectedDocs() {
     if (!selectedDocIds.size) return alert('किमान एक फाइल निवडा.');
     if (!confirm(`निवडलेल्या ${selectedDocIds.size} फाइल्स कायमच्या हटवायच्या का?`)) return;
-    showUpload('🗑️ क्लाउडवरून हटवत आहे...');
+    showUpload('🗑️ हटवत आहे...');
     try {
-      for (const id of selectedDocIds) await deleteDocFromSupabase(id);
+      for (const id of selectedDocIds) {
+        if (navigator.onLine && sb) {
+          try { await deleteDocFromSupabase(id); } catch (e) { await addPendingDelete(id); }
+        } else {
+          await addPendingDelete(id);
+        }
+      }
       docs = docs.filter(d => !selectedDocIds.has(String(d.id)));
+      await saveDocsCache(docs);
       docSelectMode = false; selectedDocIds.clear();
       document.getElementById('docMultiBar').classList.remove('show');
       renderDocs();
-    } catch (e) {
-      alert('डिलीट त्रुटी: ' + e.message);
     } finally {
       hideUpload();
     }
@@ -607,7 +806,7 @@
   function renderDocs() {
     let totalKB = 0;
     docs.forEach(d => d.pages.forEach(p => totalKB += (p.sizeKB || 0)));
-    document.getElementById('storageStats').textContent = `${docs.length} फाइल्स • ${(totalKB/1024).toFixed(2)} MB (Cloud)`;
+    document.getElementById('storageStats').textContent = `${docs.length} फाइल्स • ${(totalKB/1024).toFixed(2)} MB`;
 
     const q = document.getElementById('searchInput').value.toLowerCase();
     const list = document.getElementById('docList');
@@ -616,17 +815,23 @@
       list.innerHTML = `<div class="loader">कोणतीही फाइल नाही. खालील 📷 बटण दाबून सुरू करा.</div>`;
       return;
     }
-    list.innerHTML = filtered.map(d => `
+    list.innerHTML = filtered.map(d => {
+      const hasPending = d.pendingMeta || d.pages.some(p => p.pending || (p.url && p.url.startsWith('data:')));
+      return `
       <div class="doc-card" onclick="${docSelectMode ? `toggleSelectDoc('${d.id}', event)` : `openDocDetail('${d.id}')`}">
         ${docSelectMode ? `<input type="checkbox" class="doc-check" ${selectedDocIds.has(String(d.id))?'checked':''} onclick="toggleSelectDoc('${d.id}', event)" />` : ''}
         <img src="${d.pages[0]?.url || ''}" class="doc-thumb" loading="lazy" />
         <div class="doc-info">
           <div class="doc-name">${d.name}</div>
-          <div class="doc-meta"><span>${new Date(d.createdAt).toLocaleString('mr-IN')}</span><span class="page-badge">${d.pages.length}</span></div>
+          <div class="doc-meta">
+            <span>${new Date(d.createdAt).toLocaleString('mr-IN')}</span>
+            <span class="page-badge">${d.pages.length}</span>
+            ${hasPending ? `<span class="pending-tag">⏳ सिंक बाकी</span>` : ''}
+          </div>
           <div class="doc-meta">📁 ${d.folder}</div>
         </div>
-      </div>
-    `).join('');
+      </div>`;
+    }).join('');
   }
 
   function openDocDetail(id) {
@@ -657,16 +862,23 @@
     showUpload('🗑️ अपडेट होत आहे...');
     try {
       if (doc.pages.length === 0) {
-        await deleteDocFromSupabase(activeDocId);
+        if (navigator.onLine && sb) {
+          try { await deleteDocFromSupabase(activeDocId); } catch (e) { await addPendingDelete(activeDocId); }
+        } else {
+          await addPendingDelete(activeDocId);
+        }
         docs = docs.filter(d => String(d.id) !== activeDocId);
         closeDocDetail();
       } else {
-        await saveDocToSupabase(doc);
+        if (navigator.onLine && sb) {
+          try { await saveDocToSupabase(doc); doc.pendingMeta = false; } catch (e) { doc.pendingMeta = true; }
+        } else {
+          doc.pendingMeta = true;
+        }
       }
+      await saveDocsCache(docs);
       renderDocs();
       if (activeDocId) renderDocDetail();
-    } catch (e) {
-      alert('त्रुटी: ' + e.message);
     } finally {
       hideUpload();
     }
@@ -680,7 +892,7 @@
       <div class="page-card" onclick="${pageSelectMode ? `toggleSelectPage(${i}, event)` : `openPageViewer(${i})`}">
         ${pageSelectMode ? `<input type="checkbox" class="page-check" ${selectedPageIdxs.has(i)?'checked':''} onclick="toggleSelectPage(${i}, event)" />` : ''}
         <img src="${p.url}" loading="lazy" />
-        <div class="page-footer"><span>${String(i+1).padStart(2,'0')}</span><span>◱ Edit</span></div>
+        <div class="page-footer"><span>${String(i+1).padStart(2,'0')}</span><span>${p.pending ? '⏳' : '◱ Edit'}</span></div>
       </div>
     `).join('');
   }
@@ -691,10 +903,14 @@
       doc.name = n.trim();
       showUpload('✏️ नाव सेव्ह होत आहे...');
       try {
-        await saveDocToSupabase(doc);
+        if (navigator.onLine && sb) {
+          try { await saveDocToSupabase(doc); doc.pendingMeta = false; } catch (e) { doc.pendingMeta = true; }
+        } else {
+          doc.pendingMeta = true;
+        }
+        await saveDocsCache(docs);
         renderDocs(); renderDocDetail();
-      } catch (e) { alert('त्रुटी: ' + e.message); }
-      finally { hideUpload(); }
+      } finally { hideUpload(); }
     }
   }
 
@@ -721,16 +937,24 @@
     showUpload('🗑️ पान हटवत आहे...');
     try {
       if (doc.pages.length === 0) {
-        await deleteDocFromSupabase(activeDocId);
+        if (navigator.onLine && sb) {
+          try { await deleteDocFromSupabase(activeDocId); } catch (e) { await addPendingDelete(activeDocId); }
+        } else {
+          await addPendingDelete(activeDocId);
+        }
         docs = docs.filter(d => String(d.id) !== activeDocId);
         closeDocDetail();
       } else {
-        await saveDocToSupabase(doc);
+        if (navigator.onLine && sb) {
+          try { await saveDocToSupabase(doc); doc.pendingMeta = false; } catch (e) { doc.pendingMeta = true; }
+        } else {
+          doc.pendingMeta = true;
+        }
       }
+      await saveDocsCache(docs);
       renderDocs();
       if (activeDocId) renderDocDetail();
-    } catch (e) { alert('त्रुटी: ' + e.message); }
-    finally { hideUpload(); }
+    } finally { hideUpload(); }
   }
   async function shareSinglePageJPG() {
     const doc = docs.find(d => String(d.id) === activeDocId);
@@ -855,10 +1079,53 @@
     img1.src = frontSrc;
   }
 
+  async function savePagesHybrid(pagesDataUrls, prefixLabel) {
+    const newPages = [];
+    let isOfflineSaved = false;
+    for (const dUrl of pagesDataUrls) {
+      const approxKB = Math.round((dUrl.length * 0.75) / 1024);
+      if (navigator.onLine) {
+        try {
+          const up = await uploadToCloudinary(dUrl);
+          newPages.push({ url: up.url, corners: [{x:0.01,y:0.01},{x:0.99,y:0.01},{x:0.99,y:0.99},{x:0.01,y:0.99}], filter: 'original', sizeKB: up.sizeKB, pending: false });
+        } catch (e) {
+          isOfflineSaved = true;
+          newPages.push({ url: dUrl, corners: [{x:0.01,y:0.01},{x:0.99,y:0.01},{x:0.99,y:0.99},{x:0.01,y:0.99}], filter: 'original', sizeKB: approxKB, pending: true });
+        }
+      } else {
+        isOfflineSaved = true;
+        newPages.push({ url: dUrl, corners: [{x:0.01,y:0.01},{x:0.99,y:0.01},{x:0.99,y:0.99},{x:0.01,y:0.99}], filter: 'original', sizeKB: approxKB, pending: true });
+      }
+    }
+
+    let changedDoc = null;
+    if (camTargetDocId) {
+      const doc = docs.find(d => String(d.id) === camTargetDocId);
+      doc.pages.push(...newPages);
+      activeDocId = camTargetDocId; changedDoc = doc;
+    } else {
+      const id = String(Date.now());
+      changedDoc = { id, name: getAutoName(prefixLabel), folder: activeFolder==='All'?folders[0]:activeFolder, createdAt: Date.now(), pages: newPages, pendingMeta: isOfflineSaved };
+      docs.unshift(changedDoc); activeDocId = id;
+    }
+
+    if (!isOfflineSaved && navigator.onLine && sb) {
+      try { await saveDocToSupabase(changedDoc); changedDoc.pendingMeta = false; }
+      catch (e) { changedDoc.pendingMeta = true; isOfflineSaved = true; }
+    } else {
+      changedDoc.pendingMeta = true;
+    }
+
+    await saveDocsCache(docs);
+    renderDocs(); renderDocDetail();
+    updateStatusUI(isOfflineSaved ? `⏳ ऑफलाईन सेव्ह (${getPendingCount()} सिंक बाकी)` : '☁️ Cloud सिंक सुरू', isOfflineSaved);
+    document.getElementById('docDetailModal').classList.add('open');
+  }
+
   function splitBookAndSave(src) {
     const img = new Image();
     img.onload = async () => {
-      showUpload('☁️ पुस्तकाची दोन्ही पाने Cloudinary वर सेव्ह होत आहेत...');
+      showUpload(navigator.onLine ? '☁️ पुस्तकाची पाने सेव्ह होत आहेत...' : '📴 ऑफलाईन सेव्ह होत आहे...');
       try {
         const hw = Math.round(img.width / 2), h = img.height;
         const makeHalfDataUrl = (sx) => {
@@ -866,28 +1133,8 @@
           c.getContext('2d').drawImage(img, sx, 0, hw, h, 0, 0, hw, h);
           return c.toDataURL('image/jpeg', 0.72);
         };
-        const upLeft = await uploadToCloudinary(makeHalfDataUrl(0));
-        const upRight = await uploadToCloudinary(makeHalfDataUrl(hw));
-        const leftP = { url: upLeft.url, corners: [{x:0.01,y:0.01},{x:0.99,y:0.01},{x:0.99,y:0.99},{x:0.01,y:0.99}], filter: 'original', sizeKB: upLeft.sizeKB };
-        const rightP = { url: upRight.url, corners: [{x:0.01,y:0.01},{x:0.99,y:0.01},{x:0.99,y:0.99},{x:0.01,y:0.99}], filter: 'original', sizeKB: upRight.sizeKB };
-        let changedDoc = null;
-        if (camTargetDocId) {
-          const doc = docs.find(d => String(d.id) === camTargetDocId);
-          doc.pages.push(leftP, rightP);
-          activeDocId = camTargetDocId; changedDoc = doc;
-        } else {
-          const id = String(Date.now());
-          changedDoc = { id, name: getAutoName('Book'), folder: activeFolder==='All'?folders[0]:activeFolder, createdAt: Date.now(), pages: [leftP, rightP] };
-          docs.unshift(changedDoc); activeDocId = id;
-        }
-        await saveDocToSupabase(changedDoc);
-        renderDocs(); renderDocDetail();
-        document.getElementById('docDetailModal').classList.add('open');
-      } catch (e) {
-        alert('अपलोड त्रुटी: ' + e.message);
-      } finally {
-        hideUpload();
-      }
+        await savePagesHybrid([makeHalfDataUrl(0), makeHalfDataUrl(hw)], 'Book');
+      } finally { hideUpload(); }
     };
     img.src = src;
   }
@@ -1170,15 +1417,25 @@
 
   async function saveFinalPage() {
     const finalDataUrl = document.getElementById('filterCanvas').toDataURL('image/jpeg', 0.78);
-    showUpload('☁️ Cloudinary वर फोटो सेव्ह होत आहे...');
+    const approxKB = Math.round((finalDataUrl.length * 0.75) / 1024);
+    showUpload(navigator.onLine ? '☁️ क्लाउडवर सेव्ह होत आहे...' : '📴 ऑफलाईन सेव्ह होत आहे...');
+    let isOfflineSaved = false;
+    let pageObj = null;
+
+    if (navigator.onLine) {
+      try {
+        const uploaded = await uploadToCloudinary(finalDataUrl);
+        pageObj = { url: uploaded.url, corners: JSON.parse(JSON.stringify(corners)), filter: currentFilter, sizeKB: uploaded.sizeKB, pending: false };
+      } catch (e) {
+        isOfflineSaved = true;
+        pageObj = { url: finalDataUrl, corners: JSON.parse(JSON.stringify(corners)), filter: currentFilter, sizeKB: approxKB, pending: true };
+      }
+    } else {
+      isOfflineSaved = true;
+      pageObj = { url: finalDataUrl, corners: JSON.parse(JSON.stringify(corners)), filter: currentFilter, sizeKB: approxKB, pending: true };
+    }
+
     try {
-      const uploaded = await uploadToCloudinary(finalDataUrl);
-      const pageObj = {
-        url: uploaded.url,
-        corners: JSON.parse(JSON.stringify(corners)),
-        filter: currentFilter,
-        sizeKB: uploaded.sizeKB
-      };
       let changedDoc = null;
       if (editingExistingPage) {
         const doc = docs.find(d => String(d.id) === activeDocId);
@@ -1195,18 +1452,26 @@
           name: getAutoName(currentCamMode === 'ID Photo' ? 'ID_Photo' : 'Scan'),
           folder: activeFolder==='All'?folders[0]:activeFolder,
           createdAt: Date.now(),
-          pages: [pageObj]
+          pages: [pageObj],
+          pendingMeta: isOfflineSaved
         };
         docs.unshift(changedDoc);
         activeDocId = id;
       }
-      document.getElementById('uploadMsg').textContent = '🔄 Supabase डेटाबेस सिंक होत आहे...';
-      await saveDocToSupabase(changedDoc);
+
+      if (!isOfflineSaved && navigator.onLine && sb) {
+        document.getElementById('uploadMsg').textContent = '🔄 Supabase डेटाबेस सिंक होत आहे...';
+        try { await saveDocToSupabase(changedDoc); changedDoc.pendingMeta = false; }
+        catch (e) { changedDoc.pendingMeta = true; isOfflineSaved = true; }
+      } else {
+        changedDoc.pendingMeta = true;
+      }
+
+      await saveDocsCache(docs);
       closeView('filterModal');
       renderDocs(); renderDocDetail();
+      updateStatusUI(isOfflineSaved ? `⏳ ऑफलाईन सेव्ह (${getPendingCount()} सिंक बाकी)` : '☁️ Cloud सिंक सुरू', isOfflineSaved);
       document.getElementById('docDetailModal').classList.add('open');
-    } catch (e) {
-      alert('सेव्ह त्रुटी: ' + e.message);
     } finally {
       hideUpload();
     }
@@ -1219,6 +1484,7 @@
   }
 
   async function urlToDataUrl(url) {
+    if (url.startsWith('data:')) return url;
     const res = await fetch(url);
     const blob = await res.blob();
     return new Promise((resolve) => {
@@ -1257,9 +1523,19 @@
     }
   }
 
-  renderFolders();
-  fetchCloudDocs();
-  startRealtimeSync();
+  // सुरुवात: आधी लोकल कॅश दाखवा, नंतर इंटरनेट असल्यास सिंक करा
+  (async function initApp() {
+    renderFolders();
+    docs = await loadDocsCache();
+    renderDocs();
+    if (navigator.onLine && sb) {
+      await syncPendingQueue();
+      await fetchCloudDocs();
+      startRealtimeSync();
+    } else {
+      updateStatusUI('📴 ऑफलाईन मोड (फोनवर सेव्ह)', true);
+    }
+  })();
 </script>
 </body>
 </html>
