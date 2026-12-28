@@ -1423,7 +1423,7 @@
   async function openCamera(targetId, mode = 'Docs') {
     camTargetDocId = targetId ? String(targetId) : null; editingExistingPage = false;
     currentCamMode = mode; idStep = mode === 'ID Card' ? 1 : 0; idFrontDataUrl = null;
-    document.getElementById('camLabel').textContent = targetId ? 'याच फाइलमध्ये जोडा' : 'नवीन स्कॅन';
+    const camLbl = document.getElementById('camLabel'); if (camLbl) camLbl.textContent = targetId ? 'याच फाइलमध्ये जोडा' : 'नवीन स्कॅन';
     document.querySelectorAll('.cam-mode').forEach(m => m.classList.toggle('active', m.dataset.m === mode));
     document.getElementById('camModeBadge').textContent = mode;
     updateCamGuides();
