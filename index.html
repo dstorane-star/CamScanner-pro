@@ -1,0 +1,1265 @@
+<!DOCTYPE html>
+<html lang="mr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>माझा स्कॅनर Pro (100% Cloud: Cloudinary + Supabase)</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    :root {
+      --bg: #f1f5f9; --card: #ffffff; --text: #0f172a; --muted: #64748b;
+      --primary: #0d9488; --primary-dark: #0f766e; --border: #cbd5e1; --danger: #ef4444;
+      --font-size: 15px;
+    }
+    body.dark {
+      --bg: #0f172a; --card: #1e293b; --text: #f8fafc; --muted: #94a3b8;
+      --primary: #14b8a6; --primary-dark: #0d9488; --border: #334155;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body { background: var(--bg); color: var(--text); font-size: var(--font-size); padding-bottom: 90px; transition: background 0.2s, color 0.2s; }
+
+    header {
+      background: #1e293b; color: #fff; padding: 12px 14px;
+      display: flex; justify-content: space-between; align-items: center;
+      position: sticky; top: 0; z-index: 100; box-shadow: 0 2px 8px rgba(0,0,0,0.18);
+    }
+    header h1 { font-size: 1.05em; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .header-actions { display: flex; gap: 6px; align-items: center; }
+    .icon-btn {
+      background: rgba(255,255,255,0.18); border: none; color: #fff;
+      padding: 6px 9px; border-radius: 6px; font-size: 0.78em; font-weight: 600; cursor: pointer;
+    }
+
+    .status-bar {
+      background: var(--card); padding: 8px 14px; border-bottom: 1px solid var(--border);
+      display: flex; justify-content: space-between; align-items: center; font-size: 0.76em; color: var(--muted);
+    }
+    .cloud-badge { font-weight: 700; color: var(--primary); }
+    .container { padding: 12px; max-width: 760px; margin: 0 auto; }
+
+    .tools-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+    .tool-card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+      padding: 10px 6px; text-align: center; font-size: 0.76em; font-weight: 600; cursor: pointer;
+      display: flex; flex-direction: column; align-items: center; gap: 4px; color: var(--text);
+    }
+    .tool-card span { font-size: 1.3em; }
+
+    .folder-scroll { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 8px; }
+    .folder-chip {
+      background: var(--card); border: 1px solid var(--border); color: var(--text);
+      padding: 6px 12px; border-radius: 20px; white-space: nowrap; font-size: 0.82em; font-weight: 600; cursor: pointer;
+    }
+    .folder-chip.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .search-box {
+      width: 100%; padding: 10px 12px; margin-bottom: 10px; border-radius: 8px;
+      border: 1px solid var(--border); background: var(--card); color: var(--text); font-size: 0.9em;
+    }
+
+    .multi-bar {
+      display: none; background: var(--primary); color: #fff; padding: 9px 12px;
+      border-radius: 10px; margin-bottom: 10px; justify-content: space-between; align-items: center; font-size: 0.85em;
+    }
+    .multi-bar.show { display: flex; }
+
+    .doc-list { display: flex; flex-direction: column; gap: 9px; }
+    .doc-card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+      padding: 10px; display: flex; gap: 12px; align-items: center; cursor: pointer;
+    }
+    .doc-check { width: 19px; height: 19px; accent-color: var(--danger); }
+    .doc-thumb { width: 58px; height: 74px; object-fit: cover; border-radius: 6px; border: 1px solid var(--border); background: #fff; }
+    .doc-info { flex: 1; min-width: 0; }
+    .doc-name { font-weight: 700; font-size: 0.95em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .doc-meta { font-size: 0.76em; color: var(--muted); margin-top: 3px; display: flex; gap: 8px; align-items: center; }
+    .page-badge { border: 1px solid var(--muted); padding: 1px 6px; border-radius: 4px; font-size: 0.74em; font-weight: 700; }
+
+    .fab {
+      position: fixed; bottom: 20px; right: 18px; width: 58px; height: 58px;
+      background: var(--primary); color: #fff; border: none; border-radius: 50%;
+      font-size: 1.55em; box-shadow: 0 4px 14px rgba(13,148,136,0.45);
+      display: flex; align-items: center; justify-content: center; cursor: pointer; z-index: 90;
+    }
+
+    .view-overlay {
+      display: none; position: fixed; inset: 0; background: #000; color: #fff; z-index: 200;
+      flex-direction: column;
+    }
+    .view-overlay.open { display: flex; }
+    .light-overlay { background: var(--bg); color: var(--text); overflow-y: auto; }
+
+    .page-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; padding: 12px; padding-bottom: 90px; }
+    .page-card { background: var(--card); border: 1px solid var(--border); border-radius: 6px; overflow: hidden; cursor: pointer; position: relative; }
+    .page-card img { width: 100%; height: 210px; object-fit: cover; display: block; background: #fff; }
+    .page-check { position: absolute; top: 8px; left: 8px; width: 22px; height: 22px; accent-color: var(--danger); z-index: 5; }
+    .page-footer { background: rgba(15,23,42,0.82); color: #fff; padding: 4px 8px; font-size: 0.78em; font-weight: 700; display: flex; justify-content: space-between; }
+
+    .cam-guide-banner {
+      position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+      background: rgba(13,148,136,0.92); color: #fff; padding: 6px 14px;
+      border-radius: 20px; font-size: 0.8em; font-weight: 700; z-index: 10; white-space: nowrap;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.4);
+    }
+    .cam-modes {
+      display: flex; gap: 16px; overflow-x: auto; padding: 10px 16px;
+      background: #0f172a; font-size: 0.82em; color: #94a3b8; white-space: nowrap;
+    }
+    .cam-mode { cursor: pointer; padding-bottom: 4px; font-weight: 600; }
+    .cam-mode.active { color: #14b8a6; border-bottom: 2px solid #14b8a6; }
+
+    .guide-frame {
+      position: absolute; pointer-events: none; border: 2px dashed rgba(20,184,166,0.85);
+      border-radius: 8px; z-index: 5; display: none;
+    }
+    .guide-idcard { width: 82%; height: 42%; }
+    .guide-idphoto { width: 52%; aspect-ratio: 35/45; }
+    .guide-book { width: 92%; height: 68%; border-right: 2px dashed rgba(20,184,166,0.85); }
+    .guide-book::after {
+      content: ""; position: absolute; top: 0; bottom: 0; left: 50%;
+      border-left: 2px dashed #fbbf24;
+    }
+
+    .cam-fallback {
+      position: absolute; inset: 0; display: none; flex-direction: column; align-items: center;
+      justify-content: center; padding: 20px; text-align: center; background: #0f172a; gap: 12px; z-index: 20;
+    }
+
+    .crop-status {
+      background: #0f172a; color: #5eead4; text-align: center; padding: 6px 10px;
+      font-size: 0.78em; font-weight: 600; min-height: 28px;
+    }
+    .stage { flex: 1; position: relative; display: flex; align-items: center; justify-content: center; overflow: hidden; padding: 10px; touch-action: none; }
+    canvas#cropCanvas { max-width: 100%; max-height: 100%; touch-action: none; }
+    canvas#filterCanvas { max-width: 100%; max-height: 100%; background: #fff; }
+
+    .bottom-bar {
+      background: #142233; padding: 10px 6px 16px; display: flex; justify-content: space-around; align-items: center;
+      border-top: 1px solid #263549;
+    }
+    .bar-btn {
+      background: none; border: none; color: #e2e8f0; display: flex; flex-direction: column;
+      align-items: center; gap: 3px; font-size: 0.7em; font-weight: 600; cursor: pointer; padding: 4px 8px;
+    }
+    .bar-btn span { font-size: 1.4em; }
+
+    .filter-panel { background: #0f172a; padding: 8px 10px; border-top: 1px solid #1e293b; }
+    .filter-strip { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 6px; }
+    .f-chip {
+      background: #1e293b; color: #cbd5e1; border: 2px solid transparent; padding: 7px 12px;
+      border-radius: 8px; font-size: 0.78em; font-weight: 700; white-space: nowrap; cursor: pointer;
+    }
+    .f-chip.active { border-color: #14b8a6; color: #fff; background: #0f766e; }
+
+    .slider-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 6px; font-size: 0.74em; color: #cbd5e1; }
+    .slider-grid input[type="range"] { width: 100%; accent-color: #14b8a6; }
+
+    .sub-panel {
+      display: none; background: #1e293b; border: 1px solid #334155;
+      border-radius: 10px; padding: 10px; margin-top: 6px; color: #f8fafc;
+    }
+    .sub-panel.open { display: block; }
+    canvas#sigCanvas { width: 100%; height: 120px; background: #fff; border: 1px dashed #94a3b8; border-radius: 8px; touch-action: none; }
+    textarea#ocrText { width: 100%; height: 90px; padding: 8px; border-radius: 8px; border: 1px solid #475569; background: #0f172a; color: #f8fafc; font-size: 0.85em; }
+
+    .popup-overlay {
+      display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.65); z-index: 300;
+      align-items: center; justify-content: center; padding: 20px;
+    }
+    .popup-overlay.open { display: flex; }
+    .popup-box {
+      background: var(--card); color: var(--text); width: 100%; max-width: 340px;
+      border-radius: 14px; padding: 16px; border: 1px solid var(--border);
+    }
+    .popup-box h3 { font-size: 1em; margin-bottom: 10px; }
+    .q-opt {
+      width: 100%; padding: 11px; margin-bottom: 8px; border-radius: 10px;
+      border: 1px solid var(--border); background: var(--bg); color: var(--text);
+      font-weight: 700; font-size: 0.88em; cursor: pointer; text-align: left;
+    }
+    .q-opt small { display: block; font-weight: 400; color: var(--muted); }
+
+    .btn-primary {
+      background: var(--primary); color: #fff; border: none; padding: 11px 16px;
+      border-radius: 10px; font-weight: 700; font-size: 0.9em; cursor: pointer;
+    }
+    .btn-secondary {
+      background: #334155; color: #fff; border: none; padding: 10px 14px;
+      border-radius: 10px; font-weight: 600; font-size: 0.84em; cursor: pointer;
+    }
+    .btn-danger {
+      background: var(--danger); color: #fff; border: none; padding: 7px 12px;
+      border-radius: 8px; font-weight: 700; font-size: 0.8em; cursor: pointer;
+    }
+    .loader { text-align: center; padding: 24px; color: var(--muted); font-size: 0.9em; }
+
+    .upload-overlay {
+      display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.75); z-index: 400;
+      align-items: center; justify-content: center; flex-direction: column; color: #fff; gap: 12px;
+    }
+    .upload-overlay.open { display: flex; }
+    .spinner {
+      width: 42px; height: 42px; border: 4px solid rgba(255,255,255,0.2);
+      border-top-color: #14b8a6; border-radius: 50%; animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>📄 माझा स्कॅनर Pro</h1>
+  <div class="header-actions">
+    <button class="icon-btn" onclick="changeFont(-1)">A-</button>
+    <button class="icon-btn" onclick="changeFont(1)">A+</button>
+    <button class="icon-btn" id="themeBtn" onclick="toggleTheme()">🌙 रात्र</button>
+  </div>
+</header>
+
+<div class="status-bar">
+  <span id="cloudStatus" class="cloud-badge">🔄 Cloud जोडत आहे...</span>
+  <span id="storageStats">0 फाइल्स • 0 MB लोकल</span>
+</div>
+
+<div class="container">
+  <div class="tools-grid">
+    <div class="tool-card" onclick="openCamera(null, 'ID Card')"><span>🪪</span>ID Card स्कॅन</div>
+    <div class="tool-card" onclick="toggleDocSelectMode()"><span>☑️</span>Select / Delete</div>
+    <div class="tool-card" onclick="createNewFolder()"><span>➕</span>नवीन फोल्डर</div>
+  </div>
+
+  <div class="folder-scroll" id="folderList"></div>
+  <input type="text" id="searchInput" class="search-box" placeholder="डॉक्युमेंट किंवा फाइल शोधा..." oninput="renderDocs()" />
+
+  <div class="multi-bar" id="docMultiBar">
+    <span id="docSelectedCount">0 निवडले</span>
+    <div style="display:flex; gap:6px;">
+      <button class="btn-danger" onclick="deleteSelectedDocs()">🗑️ हटवा</button>
+      <button class="icon-btn" onclick="toggleDocSelectMode()">रद्द करा</button>
+    </div>
+  </div>
+
+  <div id="docList" class="doc-list"><div class="loader">☁️ क्लाउडवरून डॉक्युमेंट्स आणत आहे...</div></div>
+</div>
+
+<button class="fab" onclick="openCamera(null, 'Docs')">📷</button>
+
+<input type="file" id="nativeCamInput" accept="image/*" capture="environment" style="display:none" onchange="handleFile(event)" />
+<input type="file" id="nativeGalleryInput" accept="image/*" style="display:none" onchange="handleFile(event)" />
+
+<!-- Uploading Spinner -->
+<div class="upload-overlay" id="uploadOverlay">
+  <div class="spinner"></div>
+  <div id="uploadMsg" style="font-weight:700; font-size:0.95em;">☁️ Cloudinary वर अपलोड होत आहे...</div>
+</div>
+
+<!-- 1. Document Inside Grid View -->
+<div class="view-overlay light-overlay" id="docDetailModal">
+  <header>
+    <button class="icon-btn" onclick="closeDocDetail()">⬅️</button>
+    <h1 id="detailTitle" style="flex:1; margin:0 8px;">फाइल</h1>
+    <div class="header-actions">
+      <button class="icon-btn" onclick="togglePageSelectMode()">☑️ निवडा</button>
+      <button class="icon-btn" onclick="renameDoc()">✏️</button>
+      <button class="icon-btn" onclick="openShareModal('pdf')">PDF</button>
+      <button class="icon-btn" onclick="openShareModal('jpg')">JPG</button>
+    </div>
+  </header>
+  <div class="container" style="padding-bottom:0;">
+    <div class="multi-bar" id="pageMultiBar">
+      <span id="pageSelectedCount">0 पाने निवडली</span>
+      <div style="display:flex; gap:6px;">
+        <button class="btn-danger" onclick="deleteSelectedPages()">🗑️ हटवा</button>
+        <button class="icon-btn" onclick="togglePageSelectMode()">रद्द</button>
+      </div>
+    </div>
+  </div>
+  <div class="page-grid" id="pageGrid"></div>
+  <button class="fab" onclick="openCamera(activeDocId, 'Docs')">📷</button>
+</div>
+
+<!-- 2. Full Page Viewer (With Re-Crop / Edit) -->
+<div class="view-overlay" id="pageViewerModal">
+  <header>
+    <button class="icon-btn" onclick="closeView('pageViewerModal')">⬅️</button>
+    <h1 id="viewerPageNum" style="font-size:0.95em;">1/1</h1>
+    <div class="header-actions">
+      <button class="icon-btn" onclick="reEditCurrentPage()">◱ Re-Crop</button>
+      <button class="icon-btn" onclick="shareSinglePageJPG()">📤</button>
+    </div>
+  </header>
+  <div class="stage">
+    <img id="viewerImg" crossorigin="anonymous" style="max-width:100%; max-height:100%; object-fit:contain;" />
+  </div>
+  <div class="bottom-bar">
+    <button class="bar-btn" onclick="reEditCurrentPage()"><span>◱</span>Crop/Edit</button>
+    <button class="bar-btn" onclick="deleteSinglePage()"><span>🗑️</span>हटवा</button>
+  </div>
+</div>
+
+<!-- 3. Camera Modal -->
+<div class="view-overlay" id="cameraModal">
+  <header>
+    <button class="icon-btn" onclick="closeCamera()">✕</button>
+    <h1 id="camLabel">नवीन स्कॅन</h1>
+    <span id="camModeBadge" style="font-size:0.78em; color:#5eead4; font-weight:700;">Docs</span>
+  </header>
+  <div class="stage" style="padding:0;">
+    <div class="cam-guide-banner" id="camGuideText">कागद फ्रेममध्ये ठेवा</div>
+    <div class="guide-frame guide-idcard" id="guideIdCard"></div>
+    <div class="guide-frame guide-idphoto" id="guideIdPhoto"></div>
+    <div class="guide-frame guide-book" id="guideBook"></div>
+    <video id="liveVideo" autoplay playsinline style="width:100%; height:100%; object-fit:cover;"></video>
+    <div class="cam-fallback" id="camFallback">
+      <p>या ब्राउझरमध्ये लाइव्ह कॅमेरा परमिशन मिळाली नाही.</p>
+      <button class="btn-primary" onclick="document.getElementById('nativeCamInput').click()">📱 फोन कॅमेरा उघडा</button>
+      <button class="btn-secondary" onclick="document.getElementById('nativeGalleryInput').click()">🖼️ गॅलरीतून निवडा</button>
+    </div>
+  </div>
+  <div class="cam-modes">
+    <span class="cam-mode" data-m="PPT" onclick="setCamMode(this,'PPT')">PPT</span>
+    <span class="cam-mode" data-m="ID Photo" onclick="setCamMode(this,'ID Photo')">ID Photo</span>
+    <span class="cam-mode" data-m="OCR" onclick="setCamMode(this,'OCR')">OCR</span>
+    <span class="cam-mode active" data-m="Docs" onclick="setCamMode(this,'Docs')">Docs</span>
+    <span class="cam-mode" data-m="ID Card" onclick="setCamMode(this,'ID Card')">ID Card</span>
+    <span class="cam-mode" data-m="Book" onclick="setCamMode(this,'Book')">Book</span>
+    <span class="cam-mode" data-m="QR Code" onclick="setCamMode(this,'QR Code')">QR Code</span>
+  </div>
+  <div class="bottom-bar">
+    <button class="bar-btn" onclick="document.getElementById('nativeGalleryInput').click()"><span>🖼️</span>गॅलरी</button>
+    <button class="bar-btn" onclick="capturePhoto()" style="background:var(--primary); border-radius:50%; width:62px; height:62px; justify-content:center; border:3px solid #fff;"><span>📷</span></button>
+    <button class="bar-btn" onclick="document.getElementById('nativeCamInput').click()"><span>📱</span>कॅमेरा</button>
+  </div>
+</div>
+
+<!-- 4. Step 1: 4-Corner Crop Screen -->
+<div class="view-overlay" id="cropModal">
+  <div class="crop-status" id="cropStatus">चार कोपरे सेट करा किंवा ✨ Auto दाबा</div>
+  <div class="stage">
+    <canvas id="cropCanvas"></canvas>
+  </div>
+  <div class="bottom-bar">
+    <button class="bar-btn" onclick="closeView('cropModal')"><span>⬅️</span>Back</button>
+    <button class="bar-btn" onclick="rotateCrop(-90)"><span>↺</span>Left</button>
+    <button class="bar-btn" onclick="runAutoDetect()" style="color:#fbbf24;"><span>✨</span>Auto</button>
+    <button class="bar-btn" onclick="setCropAll()"><span>⤢</span>All</button>
+    <button class="bar-btn" onclick="goToFilterStep()" style="color:#14b8a6;"><span>➡️</span>Next</button>
+  </div>
+</div>
+
+<!-- 5. Step 2: Filter, Fine-tune, E-Signature, Watermark & OCR -->
+<div class="view-overlay" id="filterModal">
+  <div class="stage">
+    <canvas id="filterCanvas"></canvas>
+  </div>
+  <div class="filter-panel">
+    <div class="filter-strip">
+      <button class="f-chip" data-f="original" onclick="setFilter('original')">Original</button>
+      <button class="f-chip" data-f="natural" onclick="setFilter('natural')">Lighten</button>
+      <button class="f-chip active" data-f="magic" onclick="setFilter('magic')">Magic Color</button>
+      <button class="f-chip" data-f="gray" onclick="setFilter('gray')">Gray Mode</button>
+      <button class="f-chip" data-f="bw" onclick="setFilter('bw')">B&W</button>
+      <button class="f-chip" onclick="toggleSubPanel('sigPanel')">✍️ E-सही</button>
+      <button class="f-chip" onclick="addSecurityWatermark()">🛡️ वॉटरमार्क</button>
+      <button class="f-chip" onclick="runOCR()">🔤 OCR</button>
+    </div>
+
+    <div class="slider-grid">
+      <label>ब्राईटनेस: <span id="bVal">0</span>
+        <input type="range" id="brightnessSlider" min="-60" max="60" value="0" oninput="updateFilterSliders()" />
+      </label>
+      <label>कॉन्ट्रास्ट: <span id="cVal">0</span>
+        <input type="range" id="contrastSlider" min="-40" max="60" value="0" oninput="updateFilterSliders()" />
+      </label>
+    </div>
+
+    <div class="sub-panel" id="sigPanel">
+      <div style="font-size:0.76em; color:#94a3b8; margin-bottom:4px;">खाली बोटाने सही करा:</div>
+      <canvas id="sigCanvas" width="320" height="120"></canvas>
+      <div style="display:flex; gap:8px; margin-top:6px;">
+        <button class="btn-secondary" style="flex:1;" onclick="clearSignature()">पुसून टाका</button>
+        <button class="btn-primary" style="flex:1;" onclick="applySignatureToDoc()">फोटोवर सही लावा</button>
+      </div>
+    </div>
+
+    <div class="sub-panel" id="ocrPanel">
+      <div id="ocrStatus" style="font-size:0.76em; color:#5eead4; margin-bottom:4px;">तयार...</div>
+      <textarea id="ocrText" placeholder="येथे ओळखलेला मजकूर दिसेल..."></textarea>
+      <button class="btn-secondary" style="width:100%; margin-top:6px;" onclick="copyOcrText()">📋 मजकूर कॉपी करा</button>
+    </div>
+  </div>
+  <div class="bottom-bar">
+    <button class="bar-btn" onclick="backToCrop()"><span>⬅️</span>Back</button>
+    <button class="bar-btn" onclick="rotateCropped()"><span>↺</span>Rotate</button>
+    <button class="bar-btn" onclick="saveFinalPage()" style="color:#14b8a6;"><span>✅</span>Save</button>
+  </div>
+</div>
+
+<!-- 6. Share / Export Quality Popup -->
+<div class="popup-overlay" id="shareModal">
+  <div class="popup-box">
+    <h3 id="shareTitle">क्वालिटी निवडा</h3>
+    <button class="q-opt" onclick="executeDocExport('low')">
+      ⚡ लो क्वालिटी (कमी साईज)
+      <small>WhatsApp वर पटकन पाठवण्यासाठी</small>
+    </button>
+    <button class="q-opt" onclick="executeDocExport('high')">
+      💎 हाय क्वालिटी (HD स्पष्ट)
+      <small>प्रिंट किंवा महत्त्वाच्या कागदपत्रांसाठी</small>
+    </button>
+    <button class="btn-secondary" style="width:100%;" onclick="closeView('shareModal')">रद्द करा</button>
+  </div>
+</div>
+
+<!-- 7. QR Code Result Popup -->
+<div class="popup-overlay" id="qrModal">
+  <div class="popup-box">
+    <h3>QR कोड स्कॅन निकाल</h3>
+    <p id="qrResultText" style="font-size:0.86em; word-break:break-all; margin-bottom:12px; color:var(--text);"></p>
+    <div style="display:flex; gap:8px;">
+      <button class="btn-primary" style="flex:1;" onclick="copyQrResult()">📋 कॉपी करा</button>
+      <button class="btn-secondary" onclick="closeView('qrModal')">बंद करा</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  // =====================================================================
+  // १. तुमचे CLOUDINARY आणि SUPABASE सेटिंग्ज (100% Cloud-Only)
+  // =====================================================================
+  const CLOUDINARY_CLOUD_NAME = "yacjdc50";
+  const CLOUDINARY_UPLOAD_PRESET = "myscanner_preset";
+
+  const SUPABASE_URL = "https://nizspydllpdhdlcgjuzk.supabase.co";
+  const SUPABASE_ANON_KEY = "sb_publishable_NAjX6eUOAc6DMMbWTPP1Qw_X_rztSnj";
+
+  const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+  let folders = JSON.parse(localStorage.getItem('csFoldersAll') || '["personal","hospital","auto renew document","passbook","Marathi books lessons"]');
+  let docs = [];
+  let activeFolder = 'All';
+  let activeDocId = null;
+  let activePageIdx = 0;
+  let camTargetDocId = null;
+  let editingExistingPage = false;
+  let camStream = null;
+  let currentCamMode = 'Docs';
+  let shareFormat = 'pdf';
+
+  let idStep = 0, idFrontDataUrl = null;
+  let docSelectMode = false, selectedDocIds = new Set();
+  let pageSelectMode = false, selectedPageIdxs = new Set();
+  let cvReady = false, cvLoading = false;
+
+  let rawImg = null, rawRotation = 0;
+  let corners = [{x:0.08,y:0.08},{x:0.92,y:0.08},{x:0.92,y:0.92},{x:0.08,y:0.92}];
+  let draggingIdx = -1;
+  let croppedCanvas = null;
+  let currentFilter = 'magic';
+  let watermarkText = '';
+  let sigDataUrl = null;
+  let qrScanTimer = null;
+
+  // Font & Theme
+  let fontSize = parseInt(localStorage.getItem('csFontSize') || '15');
+  document.documentElement.style.setProperty('--font-size', fontSize + 'px');
+  if (localStorage.getItem('csTheme') === 'dark') {
+    document.body.classList.add('dark');
+    document.getElementById('themeBtn').textContent = '☀️ दिवस';
+  }
+  function toggleTheme() {
+    const d = document.body.classList.toggle('dark');
+    localStorage.setItem('csTheme', d ? 'dark' : 'light');
+    document.getElementById('themeBtn').textContent = d ? '☀️ दिवस' : '🌙 रात्र';
+  }
+  function changeFont(delta) {
+    fontSize = Math.min(20, Math.max(12, fontSize + delta));
+    localStorage.setItem('csFontSize', fontSize);
+    document.documentElement.style.setProperty('--font-size', fontSize + 'px');
+  }
+
+  function showUpload(msg) {
+    document.getElementById('uploadMsg').textContent = msg;
+    document.getElementById('uploadOverlay').classList.add('open');
+  }
+  function hideUpload() { document.getElementById('uploadOverlay').classList.remove('open'); }
+  function closeView(id) { document.getElementById(id).classList.remove('open'); }
+  function toggleSubPanel(id) {
+    const el = document.getElementById(id);
+    const wasOpen = el.classList.contains('open');
+    document.querySelectorAll('.sub-panel').forEach(p => p.classList.remove('open'));
+    if (!wasOpen) el.classList.add('open');
+  }
+  function getAutoName(prefix = 'Scan') {
+    const n = new Date(), p = x => String(x).padStart(2,'0');
+    return `${prefix} ${p(n.getDate())}-${p(n.getMonth()+1)}-${n.getFullYear()} ${p(n.getHours())}.${p(n.getMinutes())}`;
+  }
+
+  // =====================================================================
+  // २. CLOUDINARY UPLOAD HELPER
+  // =====================================================================
+  async function uploadToCloudinary(dataUrl) {
+    const formData = new FormData();
+    formData.append('file', dataUrl);
+    formData.append('upload_preset', CLOUDINARY_UPLOAD_PRESET);
+    const res = await fetch(`https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/upload`, {
+      method: 'POST',
+      body: formData
+    });
+    if (!res.ok) throw new Error('Cloudinary अपलोड फेल झाले');
+    const json = await res.json();
+    return { url: json.secure_url, sizeKB: Math.round((json.bytes || 0) / 1024) };
+  }
+
+  // =====================================================================
+  // ३. SUPABASE CLOUD SYNC & REAL-TIME LISTENER
+  // =====================================================================
+  async function fetchCloudDocs() {
+    try {
+      document.getElementById('cloudStatus').textContent = '🔄 सिंक होत आहे...';
+      const { data, error } = await sb.from('documents').select('*').order('created_at', { ascending: false });
+      if (error) throw error;
+      docs = (data || []).map(row => ({
+        id: String(row.id),
+        name: row.name,
+        folder: row.folder,
+        createdAt: Number(row.created_at),
+        pages: Array.isArray(row.pages) ? row.pages : []
+      }));
+      renderDocs();
+      if (activeDocId) renderDocDetail();
+      document.getElementById('cloudStatus').textContent = '☁️ Cloud सिंक सुरू';
+    } catch (e) {
+      document.getElementById('cloudStatus').textContent = '⚠️ कनेक्शन तपासा';
+      document.getElementById('docList').innerHTML = `<div class="loader">❌ Supabase जोडता आले नाही: ${e.message}</div>`;
+    }
+  }
+
+  function startRealtimeSync() {
+    sb.channel('documents-changes')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'documents' }, () => {
+        fetchCloudDocs();
+      })
+      .subscribe();
+  }
+
+  async function saveDocToSupabase(docObj) {
+    const payload = {
+      id: String(docObj.id),
+      name: docObj.name,
+      folder: docObj.folder,
+      pages: docObj.pages,
+      created_at: docObj.createdAt
+    };
+    const { error } = await sb.from('documents').upsert(payload, { onConflict: 'id' });
+    if (error) throw error;
+  }
+
+  async function deleteDocFromSupabase(id) {
+    const { error } = await sb.from('documents').delete().eq('id', String(id));
+    if (error) throw error;
+  }
+
+  // Folders
+  function renderFolders() {
+    document.getElementById('folderList').innerHTML =
+      `<button class="folder-chip ${activeFolder==='All'?'active':''}" onclick="selectFolder('All')">All docs</button>` +
+      folders.map(f => `<button class="folder-chip ${activeFolder===f?'active':''}" onclick="selectFolder('${f}')">${f}</button>`).join('');
+  }
+  function selectFolder(f) { activeFolder = f; renderFolders(); renderDocs(); }
+  function createNewFolder() {
+    const n = prompt('नवीन फोल्डरचे नाव:');
+    if (n && n.trim() && !folders.includes(n.trim())) {
+      folders.push(n.trim()); localStorage.setItem('csFoldersAll', JSON.stringify(folders)); renderFolders();
+    }
+  }
+
+  // Multi-Select Docs Delete
+  function toggleDocSelectMode() {
+    docSelectMode = !docSelectMode; selectedDocIds.clear();
+    document.getElementById('docMultiBar').classList.toggle('show', docSelectMode);
+    document.getElementById('docSelectedCount').textContent = '0 निवडले';
+    renderDocs();
+  }
+  function toggleSelectDoc(id, ev) {
+    ev.stopPropagation();
+    id = String(id);
+    if (selectedDocIds.has(id)) selectedDocIds.delete(id); else selectedDocIds.add(id);
+    document.getElementById('docSelectedCount').textContent = `${selectedDocIds.size} निवडले`;
+  }
+  async function deleteSelectedDocs() {
+    if (!selectedDocIds.size) return alert('किमान एक फाइल निवडा.');
+    if (!confirm(`निवडलेल्या ${selectedDocIds.size} फाइल्स कायमच्या हटवायच्या का?`)) return;
+    showUpload('🗑️ क्लाउडवरून हटवत आहे...');
+    try {
+      for (const id of selectedDocIds) await deleteDocFromSupabase(id);
+      docs = docs.filter(d => !selectedDocIds.has(String(d.id)));
+      docSelectMode = false; selectedDocIds.clear();
+      document.getElementById('docMultiBar').classList.remove('show');
+      renderDocs();
+    } catch (e) {
+      alert('डिलीट त्रुटी: ' + e.message);
+    } finally {
+      hideUpload();
+    }
+  }
+
+  function renderDocs() {
+    let totalKB = 0;
+    docs.forEach(d => d.pages.forEach(p => totalKB += (p.sizeKB || 0)));
+    document.getElementById('storageStats').textContent = `${docs.length} फाइल्स • ${(totalKB/1024).toFixed(2)} MB (Cloud)`;
+
+    const q = document.getElementById('searchInput').value.toLowerCase();
+    const list = document.getElementById('docList');
+    const filtered = docs.filter(d => (activeFolder==='All' || d.folder===activeFolder) && d.name.toLowerCase().includes(q));
+    if (!filtered.length) {
+      list.innerHTML = `<div class="loader">कोणतीही फाइल नाही. खालील 📷 बटण दाबून सुरू करा.</div>`;
+      return;
+    }
+    list.innerHTML = filtered.map(d => `
+      <div class="doc-card" onclick="${docSelectMode ? `toggleSelectDoc('${d.id}', event)` : `openDocDetail('${d.id}')`}">
+        ${docSelectMode ? `<input type="checkbox" class="doc-check" ${selectedDocIds.has(String(d.id))?'checked':''} onclick="toggleSelectDoc('${d.id}', event)" />` : ''}
+        <img src="${d.pages[0]?.url || ''}" class="doc-thumb" loading="lazy" />
+        <div class="doc-info">
+          <div class="doc-name">${d.name}</div>
+          <div class="doc-meta"><span>${new Date(d.createdAt).toLocaleString('mr-IN')}</span><span class="page-badge">${d.pages.length}</span></div>
+          <div class="doc-meta">📁 ${d.folder}</div>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  function openDocDetail(id) {
+    activeDocId = String(id); pageSelectMode = false; selectedPageIdxs.clear();
+    document.getElementById('pageMultiBar').classList.remove('show');
+    renderDocDetail();
+    document.getElementById('docDetailModal').classList.add('open');
+  }
+  function closeDocDetail() { activeDocId = null; pageSelectMode = false; closeView('docDetailModal'); }
+  function togglePageSelectMode() {
+    pageSelectMode = !pageSelectMode; selectedPageIdxs.clear();
+    document.getElementById('pageMultiBar').classList.toggle('show', pageSelectMode);
+    document.getElementById('pageSelectedCount').textContent = '0 पाने निवडली';
+    renderDocDetail();
+  }
+  function toggleSelectPage(idx, ev) {
+    ev.stopPropagation();
+    if (selectedPageIdxs.has(idx)) selectedPageIdxs.delete(idx); else selectedPageIdxs.add(idx);
+    document.getElementById('pageSelectedCount').textContent = `${selectedPageIdxs.size} पाने निवडली`;
+  }
+  async function deleteSelectedPages() {
+    if (!selectedPageIdxs.size) return alert('किमान एक पान निवडा.');
+    if (!confirm(`निवडलेली ${selectedPageIdxs.size} पाने कायमची हटवायची का?`)) return;
+    const doc = docs.find(d => String(d.id) === activeDocId);
+    doc.pages = doc.pages.filter((_, i) => !selectedPageIdxs.has(i));
+    pageSelectMode = false; selectedPageIdxs.clear();
+    document.getElementById('pageMultiBar').classList.remove('show');
+    showUpload('🗑️ अपडेट होत आहे...');
+    try {
+      if (doc.pages.length === 0) {
+        await deleteDocFromSupabase(activeDocId);
+        docs = docs.filter(d => String(d.id) !== activeDocId);
+        closeDocDetail();
+      } else {
+        await saveDocToSupabase(doc);
+      }
+      renderDocs();
+      if (activeDocId) renderDocDetail();
+    } catch (e) {
+      alert('त्रुटी: ' + e.message);
+    } finally {
+      hideUpload();
+    }
+  }
+
+  function renderDocDetail() {
+    const doc = docs.find(d => String(d.id) === activeDocId);
+    if (!doc) return closeDocDetail();
+    document.getElementById('detailTitle').textContent = doc.name;
+    document.getElementById('pageGrid').innerHTML = doc.pages.map((p, i) => `
+      <div class="page-card" onclick="${pageSelectMode ? `toggleSelectPage(${i}, event)` : `openPageViewer(${i})`}">
+        ${pageSelectMode ? `<input type="checkbox" class="page-check" ${selectedPageIdxs.has(i)?'checked':''} onclick="toggleSelectPage(${i}, event)" />` : ''}
+        <img src="${p.url}" loading="lazy" />
+        <div class="page-footer"><span>${String(i+1).padStart(2,'0')}</span><span>◱ Edit</span></div>
+      </div>
+    `).join('');
+  }
+  async function renameDoc() {
+    const doc = docs.find(d => String(d.id) === activeDocId);
+    const n = prompt('नवीन नाव लिहा:', doc.name);
+    if (n && n.trim()) {
+      doc.name = n.trim();
+      showUpload('✏️ नाव सेव्ह होत आहे...');
+      try {
+        await saveDocToSupabase(doc);
+        renderDocs(); renderDocDetail();
+      } catch (e) { alert('त्रुटी: ' + e.message); }
+      finally { hideUpload(); }
+    }
+  }
+
+  function openPageViewer(idx) {
+    activePageIdx = idx;
+    const doc = docs.find(d => String(d.id) === activeDocId);
+    document.getElementById('viewerImg').src = doc.pages[idx].url;
+    document.getElementById('viewerPageNum').textContent = `${idx+1}/${doc.pages.length}`;
+    document.getElementById('pageViewerModal').classList.add('open');
+  }
+  function reEditCurrentPage() {
+    const doc = docs.find(d => String(d.id) === activeDocId);
+    const page = doc.pages[activePageIdx];
+    editingExistingPage = true; camTargetDocId = activeDocId; rawRotation = 0;
+    corners = JSON.parse(JSON.stringify(page.corners || [{x:0.05,y:0.05},{x:0.95,y:0.05},{x:0.95,y:0.95},{x:0.05,y:0.95}]));
+    currentFilter = page.filter || 'magic'; watermarkText = ''; sigDataUrl = null;
+    closeView('pageViewerModal');
+    loadRawImage(page.url, false);
+  }
+  async function deleteSinglePage() {
+    if (!confirm('हे पान हटवायचे का?')) return;
+    const doc = docs.find(d => String(d.id) === activeDocId);
+    doc.pages.splice(activePageIdx, 1); closeView('pageViewerModal');
+    showUpload('🗑️ पान हटवत आहे...');
+    try {
+      if (doc.pages.length === 0) {
+        await deleteDocFromSupabase(activeDocId);
+        docs = docs.filter(d => String(d.id) !== activeDocId);
+        closeDocDetail();
+      } else {
+        await saveDocToSupabase(doc);
+      }
+      renderDocs();
+      if (activeDocId) renderDocDetail();
+    } catch (e) { alert('त्रुटी: ' + e.message); }
+    finally { hideUpload(); }
+  }
+  async function shareSinglePageJPG() {
+    const doc = docs.find(d => String(d.id) === activeDocId);
+    const url = doc.pages[activePageIdx].url;
+    const a = document.createElement('a'); a.href = url; a.target = '_blank';
+    a.download = `${doc.name}_${activePageIdx+1}.jpg`; a.click();
+  }
+
+  function updateCamGuides() {
+    document.getElementById('guideIdCard').style.display = currentCamMode === 'ID Card' ? 'block' : 'none';
+    document.getElementById('guideIdPhoto').style.display = currentCamMode === 'ID Photo' ? 'block' : 'none';
+    document.getElementById('guideBook').style.display = currentCamMode === 'Book' ? 'block' : 'none';
+    const b = document.getElementById('camGuideText');
+    if (currentCamMode === 'ID Card') b.textContent = idStep === 2 ? '2️⃣ मागची बाजू स्कॅन करा' : '1️⃣ पुढची बाजू स्कॅन करा';
+    else if (currentCamMode === 'ID Photo') b.textContent = 'चेहरा फ्रेममध्ये ठेवा (35×45mm)';
+    else if (currentCamMode === 'Book') b.textContent = 'पिवळ्या रेषेवर पुस्तकाची मधली बाजू ठेवा';
+    else if (currentCamMode === 'OCR') b.textContent = 'मजकुराचा स्पष्ट फोटो काढा (Auto OCR)';
+    else if (currentCamMode === 'QR Code') b.textContent = 'QR कोड कॅमेऱ्यासमोर धरा';
+    else b.textContent = `${currentCamMode}: कागद फ्रेममध्ये ठेवा`;
+  }
+
+  async function openCamera(targetId, mode = 'Docs') {
+    camTargetDocId = targetId ? String(targetId) : null; editingExistingPage = false;
+    currentCamMode = mode; idStep = mode === 'ID Card' ? 1 : 0; idFrontDataUrl = null;
+    document.getElementById('camLabel').textContent = targetId ? 'याच फाइलमध्ये जोडा' : 'नवीन स्कॅन';
+    document.querySelectorAll('.cam-mode').forEach(m => m.classList.toggle('active', m.dataset.m === mode));
+    document.getElementById('camModeBadge').textContent = mode;
+    updateCamGuides();
+    document.getElementById('cameraModal').classList.add('open');
+    document.getElementById('camFallback').style.display = 'none';
+    const v = document.getElementById('liveVideo'); v.style.display = 'block';
+    try {
+      camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+      v.srcObject = camStream;
+      if (mode === 'QR Code') startQrScanner(v);
+    } catch (e) {
+      v.style.display = 'none'; document.getElementById('camFallback').style.display = 'flex';
+    }
+  }
+
+  function closeCamera() {
+    if (qrScanTimer) { clearInterval(qrScanTimer); qrScanTimer = null; }
+    if (camStream) { camStream.getTracks().forEach(t => t.stop()); camStream = null; }
+    closeView('cameraModal');
+  }
+
+  function setCamMode(el, mode) {
+    if (qrScanTimer) { clearInterval(qrScanTimer); qrScanTimer = null; }
+    currentCamMode = mode; idStep = mode === 'ID Card' ? 1 : 0; idFrontDataUrl = null;
+    document.querySelectorAll('.cam-mode').forEach(m => m.classList.remove('active'));
+    el.classList.add('active');
+    document.getElementById('camModeBadge').textContent = mode;
+    updateCamGuides();
+    if (mode === 'QR Code') startQrScanner(document.getElementById('liveVideo'));
+  }
+
+  async function startQrScanner(videoEl) {
+    if (!('BarcodeDetector' in window)) {
+      document.getElementById('camGuideText').textContent = 'फोटो काढून किंवा इतर ब्राउझरमध्ये QR स्कॅन करा';
+      return;
+    }
+    const detector = new BarcodeDetector({ formats: ['qr_code'] });
+    qrScanTimer = setInterval(async () => {
+      if (!videoEl.videoWidth) return;
+      try {
+        const codes = await detector.detect(videoEl);
+        if (codes.length > 0) {
+          closeCamera();
+          document.getElementById('qrResultText').textContent = codes[0].rawValue;
+          document.getElementById('qrModal').classList.add('open');
+        }
+      } catch (e) {}
+    }, 500);
+  }
+  function copyQrResult() {
+    navigator.clipboard?.writeText(document.getElementById('qrResultText').textContent);
+    alert('QR मजकूर कॉपी झाला!');
+  }
+
+  function handleCapturedDataUrl(dataUrl) {
+    if (currentCamMode === 'ID Card') {
+      if (idStep === 1) { idFrontDataUrl = dataUrl; idStep = 2; updateCamGuides(); return; }
+      else { closeCamera(); combineIdSides(idFrontDataUrl, dataUrl); return; }
+    }
+    if (currentCamMode === 'Book') { closeCamera(); splitBookAndSave(dataUrl); return; }
+    closeCamera();
+    if (currentCamMode === 'ID Photo') corners = [{x:0.24,y:0.18},{x:0.76,y:0.18},{x:0.76,y:0.82},{x:0.24,y:0.82}];
+    else corners = [{x:0.08,y:0.08},{x:0.92,y:0.08},{x:0.92,y:0.92},{x:0.08,y:0.92}];
+    rawRotation = 0; currentFilter = 'magic'; watermarkText = ''; sigDataUrl = null;
+    loadRawImage(dataUrl, currentCamMode === 'Docs' || currentCamMode === 'PPT');
+  }
+
+  function capturePhoto() {
+    const v = document.getElementById('liveVideo');
+    if (!v.videoWidth) { document.getElementById('nativeCamInput').click(); return; }
+    const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight;
+    c.getContext('2d').drawImage(v, 0, 0);
+    handleCapturedDataUrl(c.toDataURL('image/jpeg', 0.88));
+  }
+  function handleFile(e) {
+    const f = e.target.files[0]; if (!f) return;
+    const r = new FileReader();
+    r.onload = ev => handleCapturedDataUrl(ev.target.result);
+    r.readAsDataURL(f); e.target.value = '';
+  }
+
+  function combineIdSides(frontSrc, backSrc) {
+    const c = document.createElement('canvas'); c.width = 800; c.height = 1080;
+    const ctx = c.getContext('2d'); ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, c.width, c.height);
+    const img1 = new Image(), img2 = new Image();
+    img1.onload = () => {
+      ctx.drawImage(img1, 50, 50, 700, 440);
+      img2.onload = () => {
+        ctx.drawImage(img2, 50, 570, 700, 440);
+        corners = [{x:0.01,y:0.01},{x:0.99,y:0.01},{x:0.99,y:0.99},{x:0.01,y:0.99}];
+        rawRotation = 0; currentFilter = 'magic'; watermarkText = ''; sigDataUrl = null;
+        idStep = 0; idFrontDataUrl = null;
+        loadRawImage(c.toDataURL('image/jpeg', 0.85), false);
+      };
+      img2.src = backSrc;
+    };
+    img1.src = frontSrc;
+  }
+
+  function splitBookAndSave(src) {
+    const img = new Image();
+    img.onload = async () => {
+      showUpload('☁️ पुस्तकाची दोन्ही पाने Cloudinary वर सेव्ह होत आहेत...');
+      try {
+        const hw = Math.round(img.width / 2), h = img.height;
+        const makeHalfDataUrl = (sx) => {
+          const c = document.createElement('canvas'); c.width = hw; c.height = h;
+          c.getContext('2d').drawImage(img, sx, 0, hw, h, 0, 0, hw, h);
+          return c.toDataURL('image/jpeg', 0.72);
+        };
+        const upLeft = await uploadToCloudinary(makeHalfDataUrl(0));
+        const upRight = await uploadToCloudinary(makeHalfDataUrl(hw));
+        const leftP = { url: upLeft.url, corners: [{x:0.01,y:0.01},{x:0.99,y:0.01},{x:0.99,y:0.99},{x:0.01,y:0.99}], filter: 'original', sizeKB: upLeft.sizeKB };
+        const rightP = { url: upRight.url, corners: [{x:0.01,y:0.01},{x:0.99,y:0.01},{x:0.99,y:0.99},{x:0.01,y:0.99}], filter: 'original', sizeKB: upRight.sizeKB };
+        let changedDoc = null;
+        if (camTargetDocId) {
+          const doc = docs.find(d => String(d.id) === camTargetDocId);
+          doc.pages.push(leftP, rightP);
+          activeDocId = camTargetDocId; changedDoc = doc;
+        } else {
+          const id = String(Date.now());
+          changedDoc = { id, name: getAutoName('Book'), folder: activeFolder==='All'?folders[0]:activeFolder, createdAt: Date.now(), pages: [leftP, rightP] };
+          docs.unshift(changedDoc); activeDocId = id;
+        }
+        await saveDocToSupabase(changedDoc);
+        renderDocs(); renderDocDetail();
+        document.getElementById('docDetailModal').classList.add('open');
+      } catch (e) {
+        alert('अपलोड त्रुटी: ' + e.message);
+      } finally {
+        hideUpload();
+      }
+    };
+    img.src = src;
+  }
+
+  function ensureOpenCV(callback) {
+    if (cvReady && window.cv && window.cv.Mat) { callback(); return; }
+    const statusEl = document.getElementById('cropStatus');
+    if (cvLoading) { statusEl.textContent = '⏳ Auto-Detect लोड होत आहे...'; return; }
+    cvLoading = true; statusEl.textContent = '⏳ Auto-Detect लायब्ररी लोड होत आहे...';
+    const script = document.createElement('script');
+    script.src = 'https://docs.opencv.org/4.8.0/opencv.js'; script.async = true;
+    script.onload = () => {
+      const check = setInterval(() => {
+        if (window.cv && window.cv.Mat) { clearInterval(check); cvReady = true; cvLoading = false; callback(); }
+      }, 150);
+    };
+    script.onerror = () => { cvLoading = false; statusEl.textContent = 'ऑफलाईन/लोड त्रुटी — चार बिंदू हाताने ड्रॅग करा'; };
+    document.head.appendChild(script);
+  }
+
+  function runAutoDetect() {
+    if (!rawImg) return;
+    ensureOpenCV(() => {
+      const statusEl = document.getElementById('cropStatus');
+      try {
+        statusEl.textContent = '🔍 कागदाच्या कडा शोधत आहे...';
+        const srcC = getRotatedRawCanvas();
+        const scale = Math.min(1, 500 / Math.max(srcC.width, srcC.height));
+        const tmp = document.createElement('canvas');
+        tmp.width = Math.round(srcC.width * scale); tmp.height = Math.round(srcC.height * scale);
+        tmp.getContext('2d').drawImage(srcC, 0, 0, tmp.width, tmp.height);
+
+        const src = cv.imread(tmp), gray = new cv.Mat(), blurred = new cv.Mat(), edged = new cv.Mat();
+        const contours = new cv.MatVector(), hierarchy = new cv.Mat();
+        cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY, 0);
+        cv.GaussianBlur(gray, blurred, new cv.Size(5, 5), 0);
+        cv.Canny(blurred, edged, 75, 200);
+        cv.findContours(edged, contours, hierarchy, cv.RETR_LIST, cv.CHAIN_APPROX_SIMPLE);
+
+        let maxArea = 0, bestQuad = null;
+        const minArea = tmp.width * tmp.height * 0.12;
+        for (let i = 0; i < contours.size(); i++) {
+          const cnt = contours.get(i), area = cv.contourArea(cnt);
+          if (area > minArea && area > maxArea) {
+            const peri = cv.arcLength(cnt, true), approx = new cv.Mat();
+            cv.approxPolyDP(cnt, approx, 0.02 * peri, true);
+            if (approx.rows === 4) { maxArea = area; if (bestQuad) bestQuad.delete(); bestQuad = approx; }
+            else approx.delete();
+          }
+          cnt.delete();
+        }
+        if (bestQuad) {
+          const pts = [];
+          for (let i = 0; i < 4; i++) pts.push({ x: bestQuad.data32S[i*2]/tmp.width, y: bestQuad.data32S[i*2+1]/tmp.height });
+          pts.sort((a,b) => (a.x+a.y)-(b.x+b.y));
+          const tl = pts[0], br = pts[3];
+          const rem = [pts[1], pts[2]].sort((a,b) => (a.y-a.x)-(b.y-b.x));
+          corners = [tl, rem[0], br, rem[1]].map(p => ({ x: Math.min(0.99, Math.max(0.01, p.x)), y: Math.min(0.99, Math.max(0.01, p.y)) }));
+          bestQuad.delete(); drawCropper();
+          statusEl.textContent = '✅ कडा आपोआप निवडल्या आहेत';
+        } else statusEl.textContent = 'कडा स्पष्ट सापडल्या नाहीत — हाताने ड्रॅग करा';
+        src.delete(); gray.delete(); blurred.delete(); edged.delete(); contours.delete(); hierarchy.delete();
+      } catch (e) { statusEl.textContent = 'त्रुटी — चार बिंदू हाताने ड्रॅग करा'; }
+    });
+  }
+
+  function loadRawImage(src, tryAuto) {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      rawImg = img;
+      document.getElementById('cropModal').classList.add('open');
+      document.getElementById('cropStatus').textContent = 'चार कोपरे सेट करा किंवा ✨ Auto दाबा';
+      drawCropper();
+      if (tryAuto && cvReady) runAutoDetect();
+    };
+    img.src = src;
+  }
+  function rotateCrop(deg) { rawRotation = (rawRotation + deg + 360) % 360; drawCropper(); }
+  function setCropAll() { corners = [{x:0.01,y:0.01},{x:0.99,y:0.01},{x:0.99,y:0.99},{x:0.01,y:0.99}]; drawCropper(); }
+
+  function getRotatedRawCanvas() {
+    const c = document.createElement('canvas');
+    const MAX = 1600;
+    let w = rawImg.width, h = rawImg.height;
+    if (Math.max(w, h) > MAX) { const s = MAX / Math.max(w, h); w = Math.round(w*s); h = Math.round(h*s); }
+    if (rawRotation % 180 !== 0) { c.width = h; c.height = w; } else { c.width = w; c.height = h; }
+    const ctx = c.getContext('2d');
+    ctx.translate(c.width/2, c.height/2); ctx.rotate(rawRotation * Math.PI/180);
+    ctx.drawImage(rawImg, -w/2, -h/2, w, h);
+    return c;
+  }
+
+  function drawCropper() {
+    if (!rawImg) return;
+    const srcC = getRotatedRawCanvas();
+    const canvas = document.getElementById('cropCanvas');
+    const maxW = window.innerWidth - 20, maxH = window.innerHeight - 140;
+    const scale = Math.min(maxW / srcC.width, maxH / srcC.height, 1);
+    canvas.width = Math.round(srcC.width * scale); canvas.height = Math.round(srcC.height * scale);
+    const ctx = canvas.getContext('2d'); ctx.drawImage(srcC, 0, 0, canvas.width, canvas.height);
+
+    ctx.strokeStyle = '#14b8a6'; ctx.lineWidth = 3; ctx.beginPath();
+    corners.forEach((p, i) => { const x = p.x*canvas.width, y = p.y*canvas.height; i===0?ctx.moveTo(x,y):ctx.lineTo(x,y); });
+    ctx.closePath(); ctx.stroke();
+    corners.forEach(p => {
+      const x = p.x*canvas.width, y = p.y*canvas.height;
+      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x, y, 11, 0, Math.PI*2); ctx.fill();
+      ctx.strokeStyle = '#14b8a6'; ctx.lineWidth = 3; ctx.stroke();
+    });
+  }
+
+  const cc = document.getElementById('cropCanvas');
+  function getNormPos(e) {
+    const r = cc.getBoundingClientRect(), t = e.touches ? e.touches[0] : e;
+    return { x: Math.min(0.99, Math.max(0.01, (t.clientX-r.left)/r.width)), y: Math.min(0.99, Math.max(0.01, (t.clientY-r.top)/r.height)) };
+  }
+  cc.addEventListener('pointerdown', e => {
+    const p = getNormPos(e); let minD = 0.12, idx = -1;
+    corners.forEach((c, i) => { const d = Math.hypot(c.x-p.x, c.y-p.y); if (d < minD) { minD = d; idx = i; } });
+    draggingIdx = idx;
+  });
+  cc.addEventListener('pointermove', e => { if (draggingIdx === -1) return; corners[draggingIdx] = getNormPos(e); drawCropper(); });
+  window.addEventListener('pointerup', () => draggingIdx = -1);
+
+  function goToFilterStep() {
+    const srcC = getRotatedRawCanvas(), sCtx = srcC.getContext('2d');
+    const srcData = sCtx.getImageData(0, 0, srcC.width, srcC.height);
+    const p = corners.map(c => ({ x: c.x * srcC.width, y: c.y * srcC.height }));
+    const outW = Math.max(100, Math.round(Math.max(Math.hypot(p[1].x-p[0].x, p[1].y-p[0].y), Math.hypot(p[2].x-p[3].x, p[2].y-p[3].y))));
+    const outH = Math.max(100, Math.round(Math.max(Math.hypot(p[3].x-p[0].x, p[3].y-p[0].y), Math.hypot(p[2].x-p[1].x, p[2].y-p[1].y))));
+
+    croppedCanvas = document.createElement('canvas'); croppedCanvas.width = outW; croppedCanvas.height = outH;
+    const dCtx = croppedCanvas.getContext('2d'), dstData = dCtx.createImageData(outW, outH);
+    const H = computeHomography([{x:0,y:0},{x:outW,y:0},{x:outW,y:outH},{x:0,y:outH}], p);
+    const sd = srcData.data, dd = dstData.data, sw = srcC.width, sh = srcC.height;
+
+    for (let y = 0; y < outH; y++) {
+      for (let x = 0; x < outW; x++) {
+        const denom = H[6]*x + H[7]*y + 1;
+        const sx = Math.round((H[0]*x + H[1]*y + H[2]) / denom);
+        const sy = Math.round((H[3]*x + H[4]*y + H[5]) / denom);
+        const di = (y*outW + x)*4;
+        if (sx>=0 && sx<sw && sy>=0 && sy<sh) {
+          const si = (sy*sw + sx)*4;
+          dd[di]=sd[si]; dd[di+1]=sd[si+1]; dd[di+2]=sd[si+2]; dd[di+3]=255;
+        } else { dd[di]=dd[di+1]=dd[di+2]=dd[di+3]=255; }
+      }
+    }
+    dCtx.putImageData(dstData, 0, 0);
+    document.getElementById('brightnessSlider').value = 0;
+    document.getElementById('contrastSlider').value = 0;
+    document.getElementById('bVal').textContent = '0';
+    document.getElementById('cVal').textContent = '0';
+    closeView('cropModal');
+    document.getElementById('filterModal').classList.add('open');
+    setFilter(currentFilter);
+    if (currentCamMode === 'OCR') runOCR();
+  }
+
+  function computeHomography(src, dst) {
+    const A = [], b = [];
+    for (let i = 0; i < 4; i++) {
+      const sx = src[i].x, sy = src[i].y, dx = dst[i].x, dy = dst[i].y;
+      A.push([sx,sy,1,0,0,0,-dx*sx,-dx*sy]); b.push(dx);
+      A.push([0,0,0,sx,sy,1,-dy*sx,-dy*sy]); b.push(dy);
+    }
+    const n = 8;
+    for (let i = 0; i < n; i++) {
+      let m = i; for (let k=i+1; k<n; k++) if (Math.abs(A[k][i]) > Math.abs(A[m][i])) m = k;
+      [A[i], A[m]] = [A[m], A[i]]; [b[i], b[m]] = [b[m], b[i]];
+      for (let k=i+1; k<n; k++) { const f = A[k][i]/A[i][i]; b[k]-=f*b[i]; for (let j=i; j<n; j++) A[k][j]-=f*A[i][j]; }
+    }
+    const h = new Array(n).fill(0);
+    for (let i=n-1; i>=0; i--) { let s=b[i]; for (let j=i+1; j<n; j++) s-=A[i][j]*h[j]; h[i]=s/A[i][i]; }
+    return h;
+  }
+
+  function backToCrop() { closeView('filterModal'); document.getElementById('cropModal').classList.add('open'); drawCropper(); }
+  function rotateCropped() {
+    const nc = document.createElement('canvas'); nc.width = croppedCanvas.height; nc.height = croppedCanvas.width;
+    const ctx = nc.getContext('2d'); ctx.translate(nc.width/2, nc.height/2); ctx.rotate(Math.PI/2);
+    ctx.drawImage(croppedCanvas, -croppedCanvas.width/2, -croppedCanvas.height/2);
+    croppedCanvas = nc; setFilter(currentFilter);
+  }
+
+  function updateFilterSliders() {
+    document.getElementById('bVal').textContent = document.getElementById('brightnessSlider').value;
+    document.getElementById('cVal').textContent = document.getElementById('contrastSlider').value;
+    setFilter(currentFilter);
+  }
+
+  function addSecurityWatermark() {
+    const txt = prompt('सुरक्षा वॉटरमार्क लिहा (काढण्यासाठी रिकामा ठेवा):', 'फक्त बँकेसाठी / KYC साठी');
+    if (txt !== null) { watermarkText = txt.trim(); setFilter(currentFilter); }
+  }
+
+  function setFilter(f) {
+    currentFilter = f;
+    document.querySelectorAll('.f-chip[data-f]').forEach(b => b.classList.toggle('active', b.dataset.f === f));
+    const out = document.getElementById('filterCanvas');
+    out.width = croppedCanvas.width; out.height = croppedCanvas.height;
+    const ctx = out.getContext('2d'); ctx.drawImage(croppedCanvas, 0, 0);
+
+    const bright = Number(document.getElementById('brightnessSlider').value);
+    const cont = Number(document.getElementById('contrastSlider').value);
+
+    if (f !== 'original' || bright !== 0 || cont !== 0) {
+      const id = ctx.getImageData(0, 0, out.width, out.height), d = id.data;
+      const cf = (259 * (cont + 255)) / (255 * (259 - cont));
+      for (let i = 0; i < d.length; i += 4) {
+        let r = d[i], g = d[i+1], b = d[i+2];
+        if (f === 'natural') { r=(r-128)*1.15+145; g=(g-128)*1.15+145; b=(b-128)*1.15+145; }
+        else if (f === 'magic') {
+          const avg = (r+g+b)/3;
+          if (avg > 170) { r+=60; g+=60; b+=60; } else { r=(r-128)*1.48+110; g=(g-128)*1.48+110; b=(b-128)*1.48+110; }
+        } else if (f === 'gray') { const gr = 0.299*r+0.587*g+0.114*b; r=g=b=gr; }
+        else if (f === 'bw') { const gr = 0.299*r+0.587*g+0.114*b; r=g=b=gr>152?255:(gr<95?0:(gr-95)*4); }
+        r = cf*(r+bright-128)+128; g = cf*(g+bright-128)+128; b = cf*(b+bright-128)+128;
+        d[i]=Math.min(255,Math.max(0,r)); d[i+1]=Math.min(255,Math.max(0,g)); d[i+2]=Math.min(255,Math.max(0,b));
+      }
+      ctx.putImageData(id, 0, 0);
+    }
+
+    if (watermarkText) {
+      ctx.save(); ctx.translate(out.width/2, out.height/2); ctx.rotate(-0.45);
+      ctx.font = `bold ${Math.round(out.width/18)}px sans-serif`;
+      ctx.fillStyle = "rgba(220,38,38,0.28)"; ctx.textAlign = "center";
+      ctx.fillText(watermarkText, 0, 0); ctx.restore();
+    }
+    if (sigDataUrl) {
+      const sImg = new Image();
+      sImg.onload = () => {
+        const sw = out.width * 0.28, sh = sw * (sImg.height / sImg.width);
+        ctx.drawImage(sImg, out.width - sw - 20, out.height - sh - 20, sw, sh);
+      };
+      sImg.src = sigDataUrl;
+    }
+  }
+
+  const sigCanvas = document.getElementById('sigCanvas'), sigCtx = sigCanvas.getContext('2d');
+  let drawing = false;
+  sigCtx.lineWidth = 3; sigCtx.lineCap = 'round'; sigCtx.strokeStyle = '#0f172a';
+  const getSigPos = e => {
+    const r = sigCanvas.getBoundingClientRect(), t = e.touches ? e.touches[0] : e;
+    return { x: (t.clientX-r.left)*(sigCanvas.width/r.width), y: (t.clientY-r.top)*(sigCanvas.height/r.height) };
+  };
+  sigCanvas.addEventListener('pointerdown', e => { drawing = true; const p = getSigPos(e); sigCtx.beginPath(); sigCtx.moveTo(p.x, p.y); });
+  sigCanvas.addEventListener('pointermove', e => { if (!drawing) return; const p = getSigPos(e); sigCtx.lineTo(p.x, p.y); sigCtx.stroke(); });
+  window.addEventListener('pointerup', () => drawing = false);
+  function clearSignature() { sigCtx.clearRect(0, 0, sigCanvas.width, sigCanvas.height); }
+  function applySignatureToDoc() {
+    sigDataUrl = sigCanvas.toDataURL('image/png');
+    document.getElementById('sigPanel').classList.remove('open');
+    setFilter(currentFilter);
+  }
+
+  async function runOCR() {
+    document.getElementById('ocrPanel').classList.add('open');
+    const st = document.getElementById('ocrStatus'), out = document.getElementById('ocrText');
+    st.textContent = "⏳ OCR इंजिन लोड होत आहे...";
+    if (!window.Tesseract) {
+      await new Promise((res, rej) => {
+        const s = document.createElement('script');
+        s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+        s.onload = res; s.onerror = rej; document.head.appendChild(s);
+      });
+    }
+    try {
+      st.textContent = "🔍 मजकूर वाचत आहे...";
+      const { data: { text } } = await Tesseract.recognize(document.getElementById('filterCanvas'), 'eng+mar');
+      out.value = text.trim() || "मजकूर सापडला नाही.";
+      st.textContent = "✅ मजकूर वाचून पूर्ण!";
+    } catch (e) { st.textContent = "❌ OCR त्रुटी: " + e.message; }
+  }
+  function copyOcrText() {
+    const out = document.getElementById('ocrText'); out.select();
+    navigator.clipboard?.writeText(out.value); alert('मजकूर कॉपी झाला!');
+  }
+
+  async function saveFinalPage() {
+    const finalDataUrl = document.getElementById('filterCanvas').toDataURL('image/jpeg', 0.78);
+    showUpload('☁️ Cloudinary वर फोटो सेव्ह होत आहे...');
+    try {
+      const uploaded = await uploadToCloudinary(finalDataUrl);
+      const pageObj = {
+        url: uploaded.url,
+        corners: JSON.parse(JSON.stringify(corners)),
+        filter: currentFilter,
+        sizeKB: uploaded.sizeKB
+      };
+      let changedDoc = null;
+      if (editingExistingPage) {
+        const doc = docs.find(d => String(d.id) === activeDocId);
+        doc.pages[activePageIdx] = pageObj;
+        changedDoc = doc;
+      } else if (camTargetDocId) {
+        const doc = docs.find(d => String(d.id) === camTargetDocId);
+        doc.pages.push(pageObj);
+        changedDoc = doc;
+      } else {
+        const id = String(Date.now());
+        changedDoc = {
+          id,
+          name: getAutoName(currentCamMode === 'ID Photo' ? 'ID_Photo' : 'Scan'),
+          folder: activeFolder==='All'?folders[0]:activeFolder,
+          createdAt: Date.now(),
+          pages: [pageObj]
+        };
+        docs.unshift(changedDoc);
+        activeDocId = id;
+      }
+      document.getElementById('uploadMsg').textContent = '🔄 Supabase डेटाबेस सिंक होत आहे...';
+      await saveDocToSupabase(changedDoc);
+      closeView('filterModal');
+      renderDocs(); renderDocDetail();
+      document.getElementById('docDetailModal').classList.add('open');
+    } catch (e) {
+      alert('सेव्ह त्रुटी: ' + e.message);
+    } finally {
+      hideUpload();
+    }
+  }
+
+  function openShareModal(fmt) {
+    shareFormat = fmt;
+    document.getElementById('shareTitle').textContent = fmt==='pdf' ? 'PDF क्वालिटी निवडा' : 'JPG (फोटो) क्वालिटी निवडा';
+    document.getElementById('shareModal').classList.add('open');
+  }
+
+  async function urlToDataUrl(url) {
+    const res = await fetch(url);
+    const blob = await res.blob();
+    return new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(reader.result);
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  async function executeDocExport(level) {
+    closeView('shareModal');
+    const doc = docs.find(d => String(d.id) === activeDocId);
+    if (!doc || !doc.pages.length) return;
+    if (shareFormat === 'jpg') {
+      doc.pages.forEach((p, idx) => {
+        const a = document.createElement('a'); a.href = p.url; a.target = '_blank';
+        a.download = `${doc.name}_${String(idx+1).padStart(2,'0')}.jpg`; a.click();
+      });
+    } else {
+      showUpload('📄 PDF तयार होत आहे...');
+      try {
+        const { jsPDF } = window.jspdf; const pdf = new jsPDF();
+        for (let i = 0; i < doc.pages.length; i++) {
+          if (i > 0) pdf.addPage();
+          const dataUrl = await urlToDataUrl(doc.pages[i].url);
+          const pr = pdf.getImageProperties(dataUrl);
+          const pw = pdf.internal.pageSize.getWidth() - 16;
+          pdf.addImage(dataUrl, 'JPEG', 8, 8, pw, (pr.height * pw) / pr.width);
+        }
+        pdf.save(`${doc.name}.pdf`);
+      } catch (e) {
+        alert('PDF त्रुटी: ' + e.message);
+      } finally {
+        hideUpload();
+      }
+    }
+  }
+
+  renderFolders();
+  fetchCloudDocs();
+  startRealtimeSync();
+</script>
+</body>
+</html>
