@@ -4,6 +4,10 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>माझा स्कॅनर Pro (Secure Auth + Hybrid Cloud)</title>
+  <link rel="manifest" href="manifest.json" />
+  <meta name="theme-color" content="#0d9488" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
@@ -263,6 +267,9 @@
       <button type="button" class="pw-toggle" id="pwToggleBtn" onclick="togglePasswordVisibility()" title="पासवर्ड दाखवा/लपवा">👁️</button>
     </div>
     <button class="btn-primary" style="width:100%;" id="authSubmitBtn" onclick="handleAuthSubmit()">लॉगिन करा</button>
+    <div style="text-align:center; margin-top:10px;">
+      <button type="button" onclick="handleForgotPassword()" style="background:none; border:none; color:var(--primary); font-size:0.82em; font-weight:600; cursor:pointer; text-decoration:underline;">पासवर्ड विसरलात? (Forgot Password)</button>
+    </div>
     <div id="authMsg" class="auth-msg"></div>
   </div>
 </div>
@@ -297,9 +304,11 @@
 
   <div class="multi-bar" id="docMultiBar">
     <span id="docSelectedCount">0 निवडले</span>
-    <div style="display:flex; gap:6px;">
+    <div style="display:flex; gap:5px; flex-wrap:wrap; justify-content:flex-end;">
+      <button class="icon-btn" style="background:#0f766e;" onclick="openMoveCopyModal('move')">📁 Move</button>
+      <button class="icon-btn" style="background:#0284c7;" onclick="openMoveCopyModal('copy')">📋 Copy</button>
       <button class="btn-danger" onclick="deleteSelectedDocs()">🗑️ हटवा</button>
-      <button class="icon-btn" onclick="toggleDocSelectMode()">रद्द करा</button>
+      <button class="icon-btn" onclick="toggleDocSelectMode()">रद्द</button>
     </div>
   </div>
 
@@ -325,6 +334,7 @@
     <div class="header-actions">
       <button class="icon-btn" onclick="togglePageSelectMode()">☑️ निवडा</button>
       <button class="icon-btn" onclick="renameDoc()">✏️</button>
+      <button class="icon-btn" style="background:#0d9488;" onclick="openShareModal('share')">📤 शेअर</button>
       <button class="icon-btn" onclick="openShareModal('pdf')">PDF</button>
       <button class="icon-btn" onclick="openShareModal('jpg')">JPG</button>
     </div>
@@ -462,16 +472,52 @@
 <!-- 6. Share / Export Quality Popup -->
 <div class="popup-overlay" id="shareModal">
   <div class="popup-box">
-    <h3 id="shareTitle">क्वालिटी निवडा</h3>
-    <button class="q-opt" onclick="executeDocExport('low')">
-      ⚡ लो क्वालिटी (कमी साईज)
+    <h3 id="shareTitle">शेअर / डाउनलोड निवडा</h3>
+    <button class="q-opt" onclick="executeDocExport('share_pdf')">
+      📤 PDF शेअर करा (WhatsApp / Gmail)
+      <small>मोबाईलचे शेअर मेनू उघडेल</small>
+    </button>
+    <button class="q-opt" onclick="executeDocExport('share_jpg')">
+      🖼️ फोटो (JPG) शेअर करा
+      <small>इतर ॲप्सवर पाठवण्यासाठी</small>
+    </button>
+    <button class="q-opt" onclick="executeDocExport('pdf_low')">
+      ⚡ PDF डाउनलोड — लो क्वालिटी (लहान साईज)
       <small>WhatsApp वर पटकन पाठवण्यासाठी</small>
     </button>
-    <button class="q-opt" onclick="executeDocExport('high')">
-      💎 हाय क्वालिटी (HD स्पष्ट)
+    <button class="q-opt" onclick="executeDocExport('pdf_high')">
+      💎 PDF डाउनलोड — हाय क्वालिटी (HD स्पष्ट)
       <small>प्रिंट किंवा महत्त्वाच्या कागदपत्रांसाठी</small>
     </button>
+    <button class="q-opt" onclick="executeDocExport('jpg_download')">
+      💾 JPG फोटो सेव्ह करा
+      <small>गॅलरीत सेव्ह करण्यासाठी</small>
+    </button>
     <button class="btn-secondary" style="width:100%;" onclick="closeView('shareModal')">रद्द करा</button>
+  </div>
+</div>
+
+
+<!-- 8. Move / Copy Folder Popup -->
+<div class="popup-overlay" id="moveCopyModal">
+  <div class="popup-box">
+    <h3 id="moveCopyTitle">फोल्डर निवडा</h3>
+    <div id="moveCopyFolderList" style="display:flex; flex-direction:column; gap:8px; max-height:240px; overflow-y:auto; margin-bottom:10px;"></div>
+    <button class="btn-secondary" style="width:100%;" onclick="closeView('moveCopyModal')">रद्द करा</button>
+  </div>
+</div>
+
+
+<!-- 9. Quick Action Menu (Long Press / ⋮) -->
+<div class="popup-overlay" id="quickMenuModal">
+  <div class="popup-box">
+    <h3 id="quickMenuTitle" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">डॉक्युमेंट पर्याय</h3>
+    <button class="q-opt" onclick="quickAction('share')">📤 शेअर करा (PDF / JPG)</button>
+    <button class="q-opt" onclick="quickAction('rename')">✏️ नाव बदला (Rename)</button>
+    <button class="q-opt" onclick="quickAction('move')">📁 फोल्डर बदला (Move)</button>
+    <button class="q-opt" onclick="quickAction('copy')">📋 कॉपी करा (Copy)</button>
+    <button class="q-opt" style="color:var(--danger); border-color:var(--danger);" onclick="quickAction('delete')">🗑️ कायमचे हटवा (Delete)</button>
+    <button class="btn-secondary" style="width:100%;" onclick="closeView('quickMenuModal')">रद्द करा</button>
   </div>
 </div>
 
@@ -501,6 +547,41 @@
   let currentUser = null;
   let authMode = 'login';
   let realtimeChannel = null;
+
+  function formatDateDDMMYYYY(ts) {
+    const d = new Date(ts);
+    const p = n => String(n).padStart(2, '0');
+    return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  }
+
+  async function handleForgotPassword() {
+    if (!sb) return;
+    const email = document.getElementById('authEmail').value.trim();
+    const msgEl = document.getElementById('authMsg');
+    if (!email) {
+      msgEl.className = 'auth-msg err';
+      msgEl.textContent = 'कृपया आधी वर तुमचा ईमेल टाका.';
+      return;
+    }
+    msgEl.className = 'auth-msg ok';
+    msgEl.textContent = 'रीसेट लिंक पाठवत आहे...';
+    try {
+      const { error } = await sb.auth.resetPasswordForEmail(email);
+      if (error) throw error;
+      msgEl.textContent = '✅ पासवर्ड रीसेट लिंक तुमच्या ईमेलवर पाठवली आहे!';
+    } catch (e) {
+      msgEl.className = 'auth-msg err';
+      msgEl.textContent = e.message || 'रीसेट लिंक पाठवता आली नाही.';
+    }
+  }
+
+  // Enter-key progression on Auth screen
+  document.getElementById('authEmail')?.addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); document.getElementById('authPassword').focus(); }
+  });
+  document.getElementById('authPassword')?.addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); handleAuthSubmit(); }
+  });
 
   // Auth UI Functions
   function togglePasswordVisibility() {
@@ -946,6 +1027,55 @@
     }
   }
 
+  let moveCopyMode = 'move';
+  function openMoveCopyModal(mode) {
+    if (!selectedDocIds.size) return alert('किमान एक फाइल निवडा.');
+    moveCopyMode = mode;
+    document.getElementById('moveCopyTitle').textContent = mode === 'move' ? 'फोल्डरमध्ये हलवा (Move)' : 'फोल्डरमध्ये कॉपी करा (Copy)';
+    const listEl = document.getElementById('moveCopyFolderList');
+    listEl.innerHTML = folders.map(f => `<button class="q-opt" style="margin-bottom:0;" onclick="executeMoveCopy('${f}')">📁 ${f}</button>`).join('');
+    document.getElementById('moveCopyModal').classList.add('open');
+  }
+
+  async function executeMoveCopy(targetFolder) {
+    closeView('moveCopyModal');
+    showUpload(moveCopyMode === 'move' ? '📁 फाइल्स हलवत आहे...' : '📋 फाइल्स कॉपी करत आहे...');
+    try {
+      const ids = Array.from(selectedDocIds);
+      for (const id of ids) {
+        const orig = docs.find(d => String(d.id) === String(id));
+        if (!orig) continue;
+        if (moveCopyMode === 'move') {
+          orig.folder = targetFolder;
+          if (navigator.onLine && sb && currentUser) {
+            try { await saveDocToSupabase(orig); orig.pendingMeta = false; } catch (e) { orig.pendingMeta = true; }
+          } else { orig.pendingMeta = true; }
+        } else {
+          const newId = String(Date.now() + Math.floor(Math.random() * 1000));
+          const copyDoc = {
+            id: newId,
+            name: orig.name + ' (Copy)',
+            folder: targetFolder,
+            createdAt: Date.now(),
+            pages: JSON.parse(JSON.stringify(orig.pages)),
+            pendingMeta: true,
+            user_id: currentUser ? currentUser.id : undefined
+          };
+          docs.unshift(copyDoc);
+          if (navigator.onLine && sb && currentUser) {
+            try { await saveDocToSupabase(copyDoc); copyDoc.pendingMeta = false; } catch (e) { copyDoc.pendingMeta = true; }
+          }
+        }
+      }
+      await saveDocsCache(docs);
+      docSelectMode = false; selectedDocIds.clear();
+      document.getElementById('docMultiBar').classList.remove('show');
+      renderDocs();
+    } finally {
+      hideUpload();
+    }
+  }
+
   function renderDocs() {
     let totalKB = 0;
     docs.forEach(d => d.pages.forEach(p => totalKB += (p.sizeKB || 0)));
@@ -961,18 +1091,19 @@
     list.innerHTML = filtered.map(d => {
       const hasPending = d.pendingMeta || d.pages.some(p => p.pending || (p.url && p.url.startsWith('data:')));
       return `
-      <div class="doc-card" onclick="${docSelectMode ? `toggleSelectDoc('${d.id}', event)` : `openDocDetail('${d.id}')`}">
+      <div class="doc-card" onclick="${docSelectMode ? `toggleSelectDoc('${d.id}', event)` : `openDocDetail('${d.id}')`}" oncontextmenu="event.preventDefault(); openQuickMenu('${d.id}', event)">
         ${docSelectMode ? `<input type="checkbox" class="doc-check" ${selectedDocIds.has(String(d.id))?'checked':''} onclick="toggleSelectDoc('${d.id}', event)" />` : ''}
         <img src="${d.pages[0]?.url || ''}" class="doc-thumb" loading="lazy" />
         <div class="doc-info">
           <div class="doc-name">${d.name}</div>
           <div class="doc-meta">
-            <span>${new Date(d.createdAt).toLocaleString('mr-IN')}</span>
+            <span>${formatDateDDMMYYYY(d.createdAt)}</span>
             <span class="page-badge">${d.pages.length}</span>
             ${hasPending ? `<span class="pending-tag">⏳ सिंक बाकी</span>` : ''}
           </div>
           <div class="doc-meta">📁 ${d.folder}</div>
         </div>
+        ${!docSelectMode ? `<button class="icon-btn" style="color:var(--text); background:transparent; font-size:1.25em; padding:6px 8px;" onclick="event.stopPropagation(); openQuickMenu('${d.id}', event)">⋮</button>` : ''}
       </div>`;
     }).join('');
   }
@@ -1035,7 +1166,13 @@
       <div class="page-card" onclick="${pageSelectMode ? `toggleSelectPage(${i}, event)` : `openPageViewer(${i})`}">
         ${pageSelectMode ? `<input type="checkbox" class="page-check" ${selectedPageIdxs.has(i)?'checked':''} onclick="toggleSelectPage(${i}, event)" />` : ''}
         <img src="${p.url}" loading="lazy" />
-        <div class="page-footer"><span>${String(i+1).padStart(2,'0')}</span><span>${p.pending ? '⏳' : '◱ Edit'}</span></div>
+        <div class="page-footer">
+          <span>${String(i+1).padStart(2,'0')} ${p.pending ? '⏳' : ''}</span>
+          <span style="display:flex; gap:6px; align-items:center;" onclick="event.stopPropagation()">
+            ${i > 0 ? `<button style="background:none;border:none;color:#fff;font-size:0.95em;cursor:pointer;" onclick="movePage(${i}, -1)" title="मागे घ्या">⬅️</button>` : ''}
+            ${i < doc.pages.length - 1 ? `<button style="background:none;border:none;color:#fff;font-size:0.95em;cursor:pointer;" onclick="movePage(${i}, 1)" title="पुढे घ्या">➡️</button>` : ''}
+          </span>
+        </div>
       </div>
     `).join('');
   }
@@ -1638,33 +1775,136 @@
     });
   }
 
-  async function executeDocExport(level) {
+  async function shareSinglePageJPG() {
+    const doc = docs.find(d => String(d.id) === activeDocId);
+    const url = doc.pages[activePageIdx].url;
+    if (navigator.share) {
+      try {
+        const res = await fetch(url);
+        const blob = await res.blob();
+        const file = new File([blob], `${doc.name}_${activePageIdx+1}.jpg`, { type: 'image/jpeg' });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          await navigator.share({ title: doc.name, files: [file] });
+          return;
+        }
+      } catch (e) {}
+    }
+    const a = document.createElement('a'); a.href = url; a.target = '_blank';
+    a.download = `${doc.name}_${activePageIdx+1}.jpg`; a.click();
+  }
+
+  async function executeDocExport(action) {
     closeView('shareModal');
     const doc = docs.find(d => String(d.id) === activeDocId);
     if (!doc || !doc.pages.length) return;
-    if (shareFormat === 'jpg') {
+
+    if (action === 'jpg_download') {
       doc.pages.forEach((p, idx) => {
         const a = document.createElement('a'); a.href = p.url; a.target = '_blank';
         a.download = `${doc.name}_${String(idx+1).padStart(2,'0')}.jpg`; a.click();
       });
-    } else {
-      showUpload('📄 PDF तयार होत आहे...');
-      try {
-        const { jsPDF } = window.jspdf; const pdf = new jsPDF();
-        for (let i = 0; i < doc.pages.length; i++) {
-          if (i > 0) pdf.addPage();
-          const dataUrl = await urlToDataUrl(doc.pages[i].url);
-          const pr = pdf.getImageProperties(dataUrl);
-          const pw = pdf.internal.pageSize.getWidth() - 16;
-          pdf.addImage(dataUrl, 'JPEG', 8, 8, pw, (pr.height * pw) / pr.width);
-        }
-        pdf.save(`${doc.name}.pdf`);
-      } catch (e) {
-        alert('PDF त्रुटी: ' + e.message);
-      } finally {
-        hideUpload();
-      }
+      return;
     }
+
+    if (action === 'share_jpg') {
+      showUpload('🖼️ फोटो शेअर करण्यासाठी तयार करत आहे...');
+      try {
+        const files = [];
+        for (let i = 0; i < doc.pages.length; i++) {
+          const dataUrl = await urlToDataUrl(doc.pages[i].url);
+          const res = await fetch(dataUrl);
+          const blob = await res.blob();
+          files.push(new File([blob], `${doc.name}_${String(i+1).padStart(2,'0')}.jpg`, { type: 'image/jpeg' }));
+        }
+        if (navigator.share && navigator.canShare && navigator.canShare({ files })) {
+          await navigator.share({ title: doc.name, files });
+        } else {
+          alert('या ब्राउझरमध्ये थेट फोटो शेअर सपोर्ट नाही—डाउनलोड होत आहे.');
+          doc.pages.forEach((p, idx) => {
+            const a = document.createElement('a'); a.href = p.url; a.download = `${doc.name}_${idx+1}.jpg`; a.click();
+          });
+        }
+      } catch (e) {
+        if (e.name !== 'AbortError') alert('शेअर त्रुटी: ' + e.message);
+      } finally { hideUpload(); }
+      return;
+    }
+
+    showUpload('📄 PDF तयार होत आहे...');
+    try {
+      const { jsPDF } = window.jspdf; const pdf = new jsPDF();
+      for (let i = 0; i < doc.pages.length; i++) {
+        if (i > 0) pdf.addPage();
+        const dataUrl = await urlToDataUrl(doc.pages[i].url);
+        const pr = pdf.getImageProperties(dataUrl);
+        const pw = pdf.internal.pageSize.getWidth() - 16;
+        pdf.addImage(dataUrl, 'JPEG', 8, 8, pw, (pr.height * pw) / pr.width);
+      }
+      if (action === 'share_pdf' && navigator.share) {
+        const pdfBlob = pdf.output('blob');
+        const pdfFile = new File([pdfBlob], `${doc.name}.pdf`, { type: 'application/pdf' });
+        if (navigator.canShare && navigator.canShare({ files: [pdfFile] })) {
+          await navigator.share({ title: doc.name, files: [pdfFile] });
+          return;
+        }
+      }
+      pdf.save(`${doc.name}.pdf`);
+    } catch (e) {
+      if (e.name !== 'AbortError') alert('PDF त्रुटी: ' + e.message);
+    } finally {
+      hideUpload();
+    }
+  }
+
+
+  let quickDocId = null;
+  function openQuickMenu(id, ev) {
+    if (ev) ev.stopPropagation();
+    quickDocId = String(id);
+    const doc = docs.find(d => String(d.id) === quickDocId);
+    if (!doc) return;
+    document.getElementById('quickMenuTitle').textContent = doc.name;
+    document.getElementById('quickMenuModal').classList.add('open');
+  }
+  async function quickAction(act) {
+    closeView('quickMenuModal');
+    const doc = docs.find(d => String(d.id) === quickDocId);
+    if (!doc) return;
+    activeDocId = quickDocId;
+    if (act === 'share') {
+      openShareModal('share');
+    } else if (act === 'rename') {
+      await renameDoc();
+    } else if (act === 'move' || act === 'copy') {
+      selectedDocIds.clear();
+      selectedDocIds.add(quickDocId);
+      openMoveCopyModal(act);
+    } else if (act === 'delete') {
+      selectedDocIds.clear();
+      selectedDocIds.add(quickDocId);
+      await deleteSelectedDocs();
+    }
+  }
+
+  async function movePage(idx, dir) {
+    const doc = docs.find(d => String(d.id) === activeDocId);
+    if (!doc) return;
+    const newIdx = idx + dir;
+    if (newIdx < 0 || newIdx >= doc.pages.length) return;
+    const temp = doc.pages[idx];
+    doc.pages[idx] = doc.pages[newIdx];
+    doc.pages[newIdx] = temp;
+    renderDocDetail();
+    if (navigator.onLine && sb && currentUser) {
+      try { await saveDocToSupabase(doc); doc.pendingMeta = false; } catch (e) { doc.pendingMeta = true; }
+    } else { doc.pendingMeta = true; }
+    await saveDocsCache(docs);
+  }
+
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    });
   }
 
   // सुरुवात: आधी लॉगिन सेशन तपासा
