@@ -43,6 +43,13 @@
       width: 100%; padding: 11px 12px; margin-bottom: 12px; border-radius: 8px;
       border: 1px solid var(--border); background: var(--bg); color: var(--text); font-size: 0.92em;
     }
+    .pw-wrap { position: relative; margin-bottom: 12px; }
+    .pw-wrap .auth-input { margin-bottom: 0; padding-right: 42px; }
+    .pw-toggle {
+      position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+      background: transparent; border: none; color: var(--muted);
+      font-size: 1.15em; cursor: pointer; padding: 4px 6px; line-height: 1;
+    }
     .auth-msg { font-size: 0.82em; text-align: center; margin-top: 10px; min-height: 18px; }
     .auth-msg.err { color: var(--danger); }
     .auth-msg.ok { color: var(--primary); }
@@ -251,7 +258,10 @@
       <button class="auth-tab" id="tabSignup" onclick="setAuthMode('signup')">नवीन खाते (Sign Up)</button>
     </div>
     <input type="email" id="authEmail" class="auth-input" placeholder="तुमचा ईमेल (उदा. name@gmail.com)" autocomplete="email" />
-    <input type="password" id="authPassword" class="auth-input" placeholder="पासवर्ड (किमान ६ अक्षरे)" autocomplete="current-password" />
+    <div class="pw-wrap">
+      <input type="password" id="authPassword" class="auth-input" placeholder="पासवर्ड (किमान ६ अक्षरे)" autocomplete="current-password" />
+      <button type="button" class="pw-toggle" id="pwToggleBtn" onclick="togglePasswordVisibility()" title="पासवर्ड दाखवा/लपवा">👁️</button>
+    </div>
     <button class="btn-primary" style="width:100%;" id="authSubmitBtn" onclick="handleAuthSubmit()">लॉगिन करा</button>
     <div id="authMsg" class="auth-msg"></div>
   </div>
@@ -493,6 +503,17 @@
   let realtimeChannel = null;
 
   // Auth UI Functions
+  function togglePasswordVisibility() {
+    const inp = document.getElementById('authPassword');
+    const btn = document.getElementById('pwToggleBtn');
+    if (inp.type === 'password') {
+      inp.type = 'text';
+      btn.textContent = '🙈';
+    } else {
+      inp.type = 'password';
+      btn.textContent = '👁️';
+    }
+  }
   function setAuthMode(mode) {
     authMode = mode;
     document.getElementById('tabLogin').classList.toggle('active', mode === 'login');
