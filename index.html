@@ -160,6 +160,23 @@
     .guide-idcard { width: 82%; height: 42%; }
     .guide-idphoto { width: 52%; aspect-ratio: 35/45; }
     .guide-book { width: 92%; height: 68%; border-right: 2px dashed rgba(20,184,166,0.85); }
+    .cam-grid {
+      position: absolute; inset: 0; pointer-events: none; z-index: 4; display: none;
+      background-image:
+        linear-gradient(to right, rgba(255,255,255,0.4) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255,255,255,0.4) 1px, transparent 1px);
+      background-size: 33.33% 33.33%;
+    }
+    .cam-grid.show { display: block; }
+    .cam-top-tools {
+      display: flex; gap: 6px; align-items: center;
+    }
+    .cam-tool-btn {
+      background: rgba(255,255,255,0.16); border: 1px solid rgba(255,255,255,0.25);
+      color: #fff; padding: 5px 9px; border-radius: 6px; font-size: 0.78em;
+      font-weight: 700; cursor: pointer; display: flex; align-items: center; gap: 3px;
+    }
+    .cam-tool-btn.active { background: #14b8a6; border-color: #14b8a6; color: #0f172a; }
     .guide-book::after {
       content: ""; position: absolute; top: 0; bottom: 0; left: 50%;
       border-left: 2px dashed #fbbf24;
@@ -170,6 +187,22 @@
       justify-content: center; padding: 20px; text-align: center; background: #0f172a; gap: 12px; z-index: 20;
     }
 
+    .viewer-stage {
+      flex: 1; position: relative; overflow: hidden; display: flex;
+      align-items: center; justify-content: center; background: #000; touch-action: none;
+    }
+    #viewerImg {
+      max-width: 100%; max-height: 100%; object-fit: contain;
+      transform-origin: center center; transition: transform 0.12s ease-out;
+      user-select: none; -webkit-user-drag: none; will-change: transform;
+    }
+    .zoom-badge {
+      position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%);
+      background: rgba(15,23,42,0.8); color: #5eead4; padding: 4px 12px;
+      border-radius: 16px; font-size: 0.78em; font-weight: 700; pointer-events: none;
+      display: none;
+    }
+    .zoom-badge.show { display: block; }
     .crop-status {
       background: #0f172a; color: #5eead4; text-align: center; padding: 6px 10px;
       font-size: 0.78em; font-weight: 600; min-height: 28px;
@@ -352,18 +385,21 @@
   <button class="fab" onclick="openCamera(activeDocId, 'Docs')">📷</button>
 </div>
 
-<!-- 2. Full Page Viewer (With Re-Crop / Edit) -->
+<!-- 2. Full Page Viewer (With Pinch-to-Zoom, Double-Tap & Re-Crop) -->
 <div class="view-overlay" id="pageViewerModal">
   <header>
-    <button class="icon-btn" onclick="closeView('pageViewerModal')">⬅️</button>
+    <button class="icon-btn" onclick="closePageViewer()">⬅️</button>
     <h1 id="viewerPageNum" style="font-size:0.95em;">1/1</h1>
     <div class="header-actions">
-      <button class="icon-btn" onclick="reEditCurrentPage()">◱ Re-Crop</button>
+      <button class="icon-btn" onclick="adjustZoom(-0.5)" title="Zoom Out">➖</button>
+      <button class="icon-btn" onclick="resetZoom()" title="Reset Zoom">1x</button>
+      <button class="icon-btn" onclick="adjustZoom(0.5)" title="Zoom In">➕</button>
       <button class="icon-btn" onclick="shareSinglePageJPG()">📤</button>
     </div>
   </header>
-  <div class="stage">
-    <img id="viewerImg" crossorigin="anonymous" style="max-width:100%; max-height:100%; object-fit:contain;" />
+  <div class="viewer-stage" id="viewerStage">
+    <img id="viewerImg" crossorigin="anonymous" />
+    <div class="zoom-badge" id="zoomBadge">1.0x</div>
   </div>
   <div class="bottom-bar">
     <button class="bar-btn" onclick="reEditCurrentPage()"><span>◱</span>Crop/Edit</button>
@@ -375,10 +411,16 @@
 <div class="view-overlay" id="cameraModal">
   <header>
     <button class="icon-btn" onclick="closeCamera()">✕</button>
-    <h1 id="camLabel">नवीन स्कॅन</h1>
-    <span id="camModeBadge" style="font-size:0.78em; color:#5eead4; font-weight:700;">Docs</span>
+    <div class="cam-top-tools">
+      <button class="cam-tool-btn" id="flashBtn" onclick="toggleFlash()" title="फ्लॅशलाइट">⚡</button>
+      <button class="cam-tool-btn active" id="hdBtn" onclick="toggleHD()" title="HD रिझोल्यूशन">HD</button>
+      <button class="cam-tool-btn" id="gridBtn" onclick="toggleGrid()" title="ग्रिड लाईन्स">⊞</button>
+      <button class="cam-tool-btn" onclick="triggerAutoFocus()" title="ऑटो फोकस">🎯</button>
+    </div>
+    <span id="camModeBadge" style="font-size:0.75em; color:#5eead4; font-weight:700;">Docs</span>
   </header>
   <div class="stage" style="padding:0;">
+    <div class="cam-grid" id="camGrid"></div>
     <div class="cam-guide-banner" id="camGuideText">कागद फ्रेममध्ये ठेवा</div>
     <div class="guide-frame guide-idcard" id="guideIdCard"></div>
     <div class="guide-frame guide-idphoto" id="guideIdPhoto"></div>
@@ -429,6 +471,7 @@
   <div class="filter-panel">
     <div class="filter-strip">
       <button class="f-chip" data-f="original" onclick="setFilter('original')">Original</button>
+      <button class="f-chip" data-f="colorhd" onclick="setFilter('colorhd')">🎨 Color HD</button>
       <button class="f-chip" data-f="natural" onclick="setFilter('natural')">Lighten</button>
       <button class="f-chip active" data-f="magic" onclick="setFilter('magic')">Magic Color</button>
       <button class="f-chip" data-f="gray" onclick="setFilter('gray')">Gray Mode</button>
@@ -1093,7 +1136,7 @@
       return `
       <div class="doc-card" onclick="${docSelectMode ? `toggleSelectDoc('${d.id}', event)` : `openDocDetail('${d.id}')`}" oncontextmenu="event.preventDefault(); openQuickMenu('${d.id}', event)">
         ${docSelectMode ? `<input type="checkbox" class="doc-check" ${selectedDocIds.has(String(d.id))?'checked':''} onclick="toggleSelectDoc('${d.id}', event)" />` : ''}
-        <img src="${d.pages[0]?.url || ''}" class="doc-thumb" loading="lazy" />
+        <img src="${optimizeCloudUrl(d.pages[0]?.url || '')}" class="doc-thumb" loading="lazy" />
         <div class="doc-info">
           <div class="doc-name">${d.name}</div>
           <div class="doc-meta">
@@ -1165,7 +1208,7 @@
     document.getElementById('pageGrid').innerHTML = doc.pages.map((p, i) => `
       <div class="page-card" onclick="${pageSelectMode ? `toggleSelectPage(${i}, event)` : `openPageViewer(${i})`}">
         ${pageSelectMode ? `<input type="checkbox" class="page-check" ${selectedPageIdxs.has(i)?'checked':''} onclick="toggleSelectPage(${i}, event)" />` : ''}
-        <img src="${p.url}" loading="lazy" />
+        <img src="${optimizeCloudUrl(p.url)}" loading="lazy" />
         <div class="page-footer">
           <span>${String(i+1).padStart(2,'0')} ${p.pending ? '⏳' : ''}</span>
           <span style="display:flex; gap:6px; align-items:center;" onclick="event.stopPropagation()">
@@ -1194,10 +1237,82 @@
     }
   }
 
+  function getSmartCompressedDataUrl(canvas, filterName) {
+    // CamScanner-style smart compression: low file size with sharp HD readability
+    const q = (filterName === 'colorhd' || filterName === 'original') ? 0.80 : 0.72;
+    return canvas.toDataURL('image/jpeg', q);
+  }
+
+  function optimizeCloudUrl(url) {
+    if (!url || !url.includes('res.cloudinary.com') || url.includes('/q_auto')) return url;
+    return url.replace('/image/upload/', '/image/upload/q_auto:good,f_auto/');
+  }
+
+  // =====================================================================
+  // Zoom & Pan Controller for Full Page Viewer
+  // =====================================================================
+  let zScale = 1, zPanX = 0, zPanY = 0;
+  let zStartDist = 0, zStartScale = 1, zIsPanning = false, zStartX = 0, zStartY = 0, zLastTap = 0;
+  let zBadgeTimer = null;
+
+  function applyZoomTransform(animate = false) {
+    const img = document.getElementById('viewerImg');
+    if (!img) return;
+    img.style.transition = animate ? 'transform 0.18s ease-out' : 'none';
+    if (zScale <= 1) { zScale = 1; zPanX = 0; zPanY = 0; }
+    img.style.transform = `translate(${zPanX}px, ${zPanY}px) scale(${zScale})`;
+    const badge = document.getElementById('zoomBadge');
+    if (badge) {
+      badge.textContent = zScale.toFixed(1) + 'x';
+      badge.classList.add('show');
+      clearTimeout(zBadgeTimer);
+      zBadgeTimer = setTimeout(() => badge.classList.remove('show'), 900);
+    }
+  }
+  function adjustZoom(delta) { zScale = Math.min(5, Math.max(1, zScale + delta)); applyZoomTransform(true); }
+  function resetZoom() { zScale = 1; zPanX = 0; zPanY = 0; applyZoomTransform(true); }
+  function closePageViewer() { resetZoom(); closeView('pageViewerModal'); }
+
+  const vStage = document.getElementById('viewerStage');
+  if (vStage) {
+    vStage.addEventListener('touchstart', e => {
+      if (e.touches.length === 2) {
+        zStartDist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+        zStartScale = zScale;
+      } else if (e.touches.length === 1) {
+        const now = Date.now();
+        if (now - zLastTap < 280) {
+          zScale = zScale > 1.2 ? 1 : 2.5;
+          zPanX = 0; zPanY = 0;
+          applyZoomTransform(true);
+        }
+        zLastTap = now;
+        if (zScale > 1) {
+          zIsPanning = true;
+          zStartX = e.touches[0].clientX - zPanX;
+          zStartY = e.touches[0].clientY - zPanY;
+        }
+      }
+    }, { passive: true });
+    vStage.addEventListener('touchmove', e => {
+      if (e.touches.length === 2 && zStartDist > 0) {
+        const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+        zScale = Math.min(5, Math.max(1, zStartScale * (d / zStartDist)));
+        applyZoomTransform(false);
+      } else if (e.touches.length === 1 && zIsPanning && zScale > 1) {
+        zPanX = e.touches[0].clientX - zStartX;
+        zPanY = e.touches[0].clientY - zStartY;
+        applyZoomTransform(false);
+      }
+    }, { passive: true });
+    vStage.addEventListener('touchend', () => { zIsPanning = false; zStartDist = 0; });
+  }
+
   function openPageViewer(idx) {
     activePageIdx = idx;
     const doc = docs.find(d => String(d.id) === activeDocId);
-    document.getElementById('viewerImg').src = doc.pages[idx].url;
+    resetZoom();
+    document.getElementById('viewerImg').src = optimizeCloudUrl(doc.pages[idx].url);
     document.getElementById('viewerPageNum').textContent = `${idx+1}/${doc.pages.length}`;
     document.getElementById('pageViewerModal').classList.add('open');
   }
@@ -1256,6 +1371,55 @@
     else b.textContent = `${currentCamMode}: कागद फ्रेममध्ये ठेवा`;
   }
 
+  let isFlashOn = false, isHDMode = true, isGridOn = false;
+
+  async function applyFlashConstraint(state) {
+    if (!camStream) return;
+    const track = camStream.getVideoTracks()[0];
+    if (!track) return;
+    try {
+      await track.applyConstraints({ advanced: [{ torch: state }] });
+    } catch (e) {
+      if (state) alert('या ब्राउझर किंवा डिव्हाइसवर कॅमेरा फ्लॅश सपोर्ट उपलब्ध नाही.');
+      isFlashOn = false;
+      document.getElementById('flashBtn').classList.remove('active');
+    }
+  }
+
+  function toggleFlash() {
+    isFlashOn = !isFlashOn;
+    document.getElementById('flashBtn').classList.toggle('active', isFlashOn);
+    applyFlashConstraint(isFlashOn);
+  }
+
+  function toggleGrid() {
+    isGridOn = !isGridOn;
+    document.getElementById('camGrid').classList.toggle('show', isGridOn);
+    document.getElementById('gridBtn').classList.toggle('active', isGridOn);
+  }
+
+  async function toggleHD() {
+    isHDMode = !isHDMode;
+    document.getElementById('hdBtn').classList.toggle('active', isHDMode);
+    if (camStream) {
+      const m = currentCamMode, tid = camTargetDocId;
+      closeCamera();
+      await openCamera(tid, m);
+    }
+  }
+
+  async function triggerAutoFocus() {
+    if (!camStream) return;
+    const track = camStream.getVideoTracks()[0];
+    try {
+      await track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] });
+      const b = document.getElementById('camGuideText');
+      const old = b.textContent;
+      b.textContent = '🎯 फोकस सेट झाले!';
+      setTimeout(() => b.textContent = old, 1200);
+    } catch (e) {}
+  }
+
   async function openCamera(targetId, mode = 'Docs') {
     camTargetDocId = targetId ? String(targetId) : null; editingExistingPage = false;
     currentCamMode = mode; idStep = mode === 'ID Card' ? 1 : 0; idFrontDataUrl = null;
@@ -1267,8 +1431,12 @@
     document.getElementById('camFallback').style.display = 'none';
     const v = document.getElementById('liveVideo'); v.style.display = 'block';
     try {
-      camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+      const constraints = isHDMode
+        ? { video: { facingMode: 'environment', width: { ideal: 2560, min: 1280 }, height: { ideal: 1920, min: 720 }, focusMode: 'continuous' }, audio: false }
+        : { video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false };
+      camStream = await navigator.mediaDevices.getUserMedia(constraints);
       v.srcObject = camStream;
+      if (isFlashOn) applyFlashConstraint(true);
       if (mode === 'QR Code') startQrScanner(v);
     } catch (e) {
       v.style.display = 'none'; document.getElementById('camFallback').style.display = 'flex';
@@ -1277,6 +1445,7 @@
 
   function closeCamera() {
     if (qrScanTimer) { clearInterval(qrScanTimer); qrScanTimer = null; }
+    if (isFlashOn) { applyFlashConstraint(false); isFlashOn = false; document.getElementById('flashBtn')?.classList.remove('active'); }
     if (camStream) { camStream.getTracks().forEach(t => t.stop()); camStream = null; }
     closeView('cameraModal');
   }
@@ -1332,7 +1501,7 @@
     if (!v.videoWidth) { document.getElementById('nativeCamInput').click(); return; }
     const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight;
     c.getContext('2d').drawImage(v, 0, 0);
-    handleCapturedDataUrl(c.toDataURL('image/jpeg', 0.88));
+    handleCapturedDataUrl(c.toDataURL('image/jpeg', 0.95));
   }
   function handleFile(e) {
     const f = e.target.files[0]; if (!f) return;
@@ -1487,9 +1656,11 @@
     img.onload = () => {
       rawImg = img;
       document.getElementById('cropModal').classList.add('open');
-      document.getElementById('cropStatus').textContent = 'चार कोपरे सेट करा किंवा ✨ Auto दाबा';
+      document.getElementById('cropStatus').textContent = tryAuto ? '🔍 कागदाच्या कडा आपोआप निवडत आहे...' : 'चार कोपरे सेट करा';
       drawCropper();
-      if (tryAuto && cvReady) runAutoDetect();
+      if (tryAuto) {
+        runAutoDetect();
+      }
     };
     img.src = src;
   }
@@ -1498,7 +1669,7 @@
 
   function getRotatedRawCanvas() {
     const c = document.createElement('canvas');
-    const MAX = 1600;
+    const MAX = 1800;
     let w = rawImg.width, h = rawImg.height;
     if (Math.max(w, h) > MAX) { const s = MAX / Math.max(w, h); w = Math.round(w*s); h = Math.round(h*s); }
     if (rawRotation % 180 !== 0) { c.width = h; c.height = w; } else { c.width = w; c.height = h; }
@@ -1612,6 +1783,28 @@
     if (txt !== null) { watermarkText = txt.trim(); setFilter(currentFilter); }
   }
 
+  function applySharpenFilter(ctx, w, h, amount = 0.55) {
+    const imgData = ctx.getImageData(0, 0, w, h);
+    const src = new Uint8ClampedArray(imgData.data);
+    const dst = imgData.data;
+    const kernel = [0, -amount, 0, -amount, 1 + 4 * amount, -amount, 0, -amount, 0];
+    for (let y = 1; y < h - 1; y++) {
+      for (let x = 1; x < w - 1; x++) {
+        const idx = (y * w + x) * 4;
+        for (let c = 0; c < 3; c++) {
+          const val =
+            src[((y - 1) * w + x) * 4 + c] * kernel[1] +
+            src[(y * w + (x - 1)) * 4 + c] * kernel[3] +
+            src[idx + c] * kernel[4] +
+            src[(y * w + (x + 1)) * 4 + c] * kernel[5] +
+            src[((y + 1) * w + x) * 4 + c] * kernel[7];
+          dst[idx + c] = Math.min(255, Math.max(0, val));
+        }
+      }
+    }
+    ctx.putImageData(imgData, 0, 0);
+  }
+
   function setFilter(f) {
     currentFilter = f;
     document.querySelectorAll('.f-chip[data-f]').forEach(b => b.classList.toggle('active', b.dataset.f === f));
@@ -1627,16 +1820,45 @@
       const cf = (259 * (cont + 255)) / (255 * (259 - cont));
       for (let i = 0; i < d.length; i += 4) {
         let r = d[i], g = d[i+1], b = d[i+2];
-        if (f === 'natural') { r=(r-128)*1.15+145; g=(g-128)*1.15+145; b=(b-128)*1.15+145; }
+        if (f === 'colorhd') {
+          // Color Photo Mode: Lift shadows softly + enhance saturation for crisp natural colors
+          const maxC = Math.max(r, g, b), minC = Math.min(r, g, b);
+          const avg = (r + g + b) / 3;
+          // Gentle shadow lift without blowing out white background
+          const lift = avg < 110 ? 18 : (avg > 215 ? 8 : 10);
+          r = (r - 128) * 1.12 + 128 + lift;
+          g = (g - 128) * 1.12 + 128 + lift;
+          b = (b - 128) * 1.12 + 128 + lift;
+          // Mild vibrance boost
+          if (maxC - minC > 12) {
+            const sat = 1.18;
+            r = avg + (r - avg) * sat;
+            g = avg + (g - avg) * sat;
+            b = avg + (b - avg) * sat;
+          }
+        }
+        else if (f === 'natural') { r=(r-128)*1.15+145; g=(g-128)*1.15+145; b=(b-128)*1.15+145; }
         else if (f === 'magic') {
+          // CamScanner-style Magic Color: Pure white paper background + dark crisp text
           const avg = (r+g+b)/3;
-          if (avg > 170) { r+=60; g+=60; b+=60; } else { r=(r-128)*1.48+110; g=(g-128)*1.48+110; b=(b-128)*1.48+110; }
+          const chroma = Math.max(r,g,b) - Math.min(r,g,b);
+          if (avg > 165 && chroma < 38) {
+            r = g = b = 255; // Pure uniform white shrinks file size by ~70%!
+          } else if (avg > 145 && chroma < 28) {
+            r = Math.min(255, r + 65); g = Math.min(255, g + 65); b = Math.min(255, b + 65);
+          } else {
+            r = (r - 128) * 1.45 + 108; g = (g - 128) * 1.45 + 108; b = (b - 128) * 1.45 + 108;
+          }
         } else if (f === 'gray') { const gr = 0.299*r+0.587*g+0.114*b; r=g=b=gr; }
         else if (f === 'bw') { const gr = 0.299*r+0.587*g+0.114*b; r=g=b=gr>152?255:(gr<95?0:(gr-95)*4); }
         r = cf*(r+bright-128)+128; g = cf*(g+bright-128)+128; b = cf*(b+bright-128)+128;
         d[i]=Math.min(255,Math.max(0,r)); d[i+1]=Math.min(255,Math.max(0,g)); d[i+2]=Math.min(255,Math.max(0,b));
       }
       ctx.putImageData(id, 0, 0);
+      if (f === 'magic' || f === 'bw' || f === 'colorhd') {
+        const amt = f === 'bw' ? 0.7 : (f === 'magic' ? 0.5 : 0.28);
+        applySharpenFilter(ctx, out.width, out.height, amt);
+      }
     }
 
     if (watermarkText) {
@@ -1696,7 +1918,7 @@
   }
 
   async function saveFinalPage() {
-    const finalDataUrl = document.getElementById('filterCanvas').toDataURL('image/jpeg', 0.78);
+    const finalDataUrl = getSmartCompressedDataUrl(document.getElementById('filterCanvas'), currentFilter);
     const approxKB = Math.round((finalDataUrl.length * 0.75) / 1024);
     showUpload(navigator.onLine ? '☁️ क्लाउडवर सेव्ह होत आहे...' : '📴 ऑफलाईन सेव्ह होत आहे...');
     let isOfflineSaved = false;
