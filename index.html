@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>माझा स्कॅनर Pro (Hybrid: Offline + Cloud Auto-Sync)</title>
+  <title>माझा स्कॅनर Pro (Secure Auth + Hybrid Cloud)</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
@@ -20,6 +20,32 @@
     }
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
     body { background: var(--bg); color: var(--text); font-size: var(--font-size); padding-bottom: 90px; transition: background 0.2s, color 0.2s; }
+
+    /* Auth Overlay */
+    #authOverlay {
+      position: fixed; inset: 0; background: var(--bg); z-index: 500;
+      display: flex; align-items: center; justify-content: center; padding: 20px;
+    }
+    .auth-card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 16px;
+      padding: 24px 20px; width: 100%; max-width: 380px;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.08);
+    }
+    .auth-card h2 { font-size: 1.3em; margin-bottom: 6px; color: var(--text); text-align: center; }
+    .auth-sub { font-size: 0.84em; color: var(--muted); text-align: center; margin-bottom: 18px; }
+    .auth-tabs { display: flex; background: var(--bg); border-radius: 10px; padding: 4px; margin-bottom: 16px; border: 1px solid var(--border); }
+    .auth-tab {
+      flex: 1; padding: 8px; border: none; background: transparent; color: var(--muted);
+      font-weight: 700; font-size: 0.88em; border-radius: 7px; cursor: pointer;
+    }
+    .auth-tab.active { background: var(--primary); color: #fff; }
+    .auth-input {
+      width: 100%; padding: 11px 12px; margin-bottom: 12px; border-radius: 8px;
+      border: 1px solid var(--border); background: var(--bg); color: var(--text); font-size: 0.92em;
+    }
+    .auth-msg { font-size: 0.82em; text-align: center; margin-top: 10px; min-height: 18px; }
+    .auth-msg.err { color: var(--danger); }
+    .auth-msg.ok { color: var(--primary); }
 
     header {
       background: #1e293b; color: #fff; padding: 12px 14px;
@@ -215,12 +241,29 @@
 </head>
 <body>
 
+<!-- Login / Sign Up Overlay -->
+<div id="authOverlay">
+  <div class="auth-card">
+    <h2>🔒 माझा स्कॅनर Pro</h2>
+    <p class="auth-sub">सुरक्षित क्लाउड सिंकसाठी लॉगिन करा</p>
+    <div class="auth-tabs">
+      <button class="auth-tab active" id="tabLogin" onclick="setAuthMode('login')">लॉगिन (Login)</button>
+      <button class="auth-tab" id="tabSignup" onclick="setAuthMode('signup')">नवीन खाते (Sign Up)</button>
+    </div>
+    <input type="email" id="authEmail" class="auth-input" placeholder="तुमचा ईमेल (उदा. name@gmail.com)" autocomplete="email" />
+    <input type="password" id="authPassword" class="auth-input" placeholder="पासवर्ड (किमान ६ अक्षरे)" autocomplete="current-password" />
+    <button class="btn-primary" style="width:100%;" id="authSubmitBtn" onclick="handleAuthSubmit()">लॉगिन करा</button>
+    <div id="authMsg" class="auth-msg"></div>
+  </div>
+</div>
+
 <header>
   <h1>📄 माझा स्कॅनर Pro</h1>
   <div class="header-actions">
     <button class="icon-btn" onclick="changeFont(-1)">A-</button>
     <button class="icon-btn" onclick="changeFont(1)">A+</button>
     <button class="icon-btn" id="themeBtn" onclick="toggleTheme()">🌙 रात्र</button>
+    <button class="icon-btn" style="background:rgba(239,68,68,0.85);" onclick="handleLogout()">🚪 बाहेर</button>
   </div>
 </header>
 
@@ -436,7 +479,7 @@
 
 <script>
   // =====================================================================
-  // १. तुमचे CLOUDINARY आणि SUPABASE सेटिंग्ज (Hybrid: Offline + Auto Sync)
+  // १. तुमचे CLOUDINARY आणि SUPABASE सेटिंग्ज (Secure Auth + Hybrid Sync)
   // =====================================================================
   const CLOUDINARY_CLOUD_NAME = "yacjdc50";
   const CLOUDINARY_UPLOAD_PRESET = "myscanner_preset";
@@ -445,9 +488,87 @@
   const SUPABASE_ANON_KEY = "sb_publishable_NAjX6eUOAc6DMMbWTPP1Qw_X_rztSnj";
 
   const sb = window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
+  let currentUser = null;
+  let authMode = 'login';
+  let realtimeChannel = null;
+
+  // Auth UI Functions
+  function setAuthMode(mode) {
+    authMode = mode;
+    document.getElementById('tabLogin').classList.toggle('active', mode === 'login');
+    document.getElementById('tabSignup').classList.toggle('active', mode === 'signup');
+    document.getElementById('authSubmitBtn').textContent = mode === 'login' ? 'लॉगिन करा' : 'खाते तयार करा';
+    document.getElementById('authMsg').textContent = '';
+  }
+
+  async function handleAuthSubmit() {
+    if (!sb) {
+      document.getElementById('authMsg').className = 'auth-msg err';
+      document.getElementById('authMsg').textContent = 'Supabase लायब्ररी लोड झाली नाही.';
+      return;
+    }
+    const email = document.getElementById('authEmail').value.trim();
+    const password = document.getElementById('authPassword').value.trim();
+    const msgEl = document.getElementById('authMsg');
+    if (!email || password.length < 6) {
+      msgEl.className = 'auth-msg err';
+      msgEl.textContent = 'कृपया योग्य ईमेल आणि किमान ६ अक्षरी पासवर्ड टाका.';
+      return;
+    }
+    msgEl.className = 'auth-msg ok';
+    msgEl.textContent = authMode === 'login' ? 'लॉगिन होत आहे...' : 'खाते तयार होत आहे...';
+
+    try {
+      if (authMode === 'login') {
+        const { data, error } = await sb.auth.signInWithPassword({ email, password });
+        if (error) throw error;
+        currentUser = data.user;
+        onUserAuthenticated();
+      } else {
+        const { data, error } = await sb.auth.signUp({ email, password });
+        if (error) throw error;
+        if (data.session && data.user) {
+          currentUser = data.user;
+          onUserAuthenticated();
+        } else {
+          msgEl.className = 'auth-msg ok';
+          msgEl.textContent = 'खाते तयार झाले! ईमेल कन्फर्म करून किंवा लॉगिन टॅबवरून लॉगिन करा.';
+          setAuthMode('login');
+        }
+      }
+    } catch (e) {
+      msgEl.className = 'auth-msg err';
+      msgEl.textContent = e.message || 'लॉगिनमध्ये अडचण आली.';
+    }
+  }
+
+  async function handleLogout() {
+    if (!confirm('तुम्हाला खात्यातून बाहेर पडायचे (Logout) आहे का?')) return;
+    if (sb) await sb.auth.signOut();
+    if (realtimeChannel && sb) { sb.removeChannel(realtimeChannel); realtimeChannel = null; }
+    currentUser = null;
+    docs = [];
+    renderDocs();
+    document.getElementById('authOverlay').style.display = 'flex';
+    document.getElementById('authMsg').textContent = '';
+  }
+
+  async function onUserAuthenticated() {
+    document.getElementById('authOverlay').style.display = 'none';
+    docs = await loadDocsCache();
+    renderFolders();
+    renderDocs();
+    if (navigator.onLine && sb) {
+      await syncPendingQueue();
+      await fetchCloudDocs();
+      startRealtimeSync();
+    } else {
+      updateStatusUI('📴 ऑफलाईन मोड (फोनवर सेव्ह)', true);
+    }
+  }
 
   // =====================================================================
-  // २. लोकल IndexedDB कॅश आणि ऑफलाईन क्यू (जागा वाचवण्यासाठी सिंक झाल्यावर डेटा क्लिअर)
+  // २. लोकल IndexedDB कॅश आणि ऑफलाईन क्यू
   // =====================================================================
   const DB_NAME = "MyScannerHybridDB";
   const DB_VERSION = 1;
@@ -550,7 +671,7 @@
   let sigDataUrl = null;
   let qrScanTimer = null;
 
-  // Font & Theme
+  // Font & Theme (Default Day/Light Mode)
   let fontSize = parseInt(localStorage.getItem('csFontSize') || '15');
   document.documentElement.style.setProperty('--font-size', fontSize + 'px');
   if (localStorage.getItem('csTheme') === 'dark') {
@@ -622,10 +743,10 @@
   }
 
   // =====================================================================
-  // ४. SUPABASE CLOUD SYNC + AUTO-SYNC PENDING QUEUE
+  // ४. SUPABASE CLOUD SYNC + AUTO-SYNC PENDING QUEUE (WITH user_id)
   // =====================================================================
   async function fetchCloudDocs() {
-    if (!navigator.onLine || !sb) {
+    if (!navigator.onLine || !sb || !currentUser) {
       updateStatusUI('📴 ऑफलाईन मोड (फोनवर सेव्ह)', true);
       return;
     }
@@ -641,10 +762,10 @@
           folder: row.folder,
           createdAt: Number(row.created_at),
           pages: Array.isArray(row.pages) ? row.pages : [],
+          user_id: row.user_id || currentUser.id,
           pendingMeta: false
         }));
 
-      // लोकलमधील अपलोड बाकी असलेली कागदपत्रे सुरक्षित ठेवणे
       const localPendingDocs = docs.filter(d =>
         d.pendingMeta || d.pages.some(p => p.pending || (p.url && p.url.startsWith('data:')))
       );
@@ -659,7 +780,7 @@
       if (pendingCnt > 0) {
         updateStatusUI(`⏳ ${pendingCnt} सिंक बाकी`, true);
       } else {
-        updateStatusUI('☁️ Cloud सिंक सुरू', false);
+        updateStatusUI('🔒 सुरक्षित Cloud सिंक', false);
       }
     } catch (e) {
       updateStatusUI('📴 ऑफलाईन / कनेक्शन तपासा', true);
@@ -667,17 +788,15 @@
   }
 
   async function syncPendingQueue() {
-    if (isSyncing || !navigator.onLine || !sb) return;
+    if (isSyncing || !navigator.onLine || !sb || !currentUser) return;
     isSyncing = true;
     try {
-      // 1. बाकी असलेले Deletes पूर्ण करा
       const delIds = await getPendingDeletes();
       for (const id of delIds) {
         await sb.from('documents').delete().eq('id', String(id));
         await removePendingDelete(id);
       }
 
-      // 2. बाकी असलेले फोटो व फाइल्स Cloudinary + Supabase वर अपलोड करा
       let uploadedAny = false;
       for (const doc of docs) {
         let docModified = Boolean(doc.pendingMeta);
@@ -708,7 +827,7 @@
         renderDocs();
         if (activeDocId) renderDocDetail();
       }
-      updateStatusUI('☁️ Cloud सिंक सुरू', false);
+      updateStatusUI('🔒 सुरक्षित Cloud सिंक', false);
     } catch (e) {
       updateStatusUI('⚠️ सिंक अपूर्ण (पुन्हा प्रयत्न करा)', true);
     } finally {
@@ -717,15 +836,17 @@
   }
 
   function startRealtimeSync() {
-    if (!sb) return;
-    sb.channel('documents-changes')
+    if (!sb || !currentUser) return;
+    if (realtimeChannel) sb.removeChannel(realtimeChannel);
+    realtimeChannel = sb.channel('documents-changes')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'documents' }, () => {
-        if (navigator.onLine) fetchCloudDocs();
+        if (navigator.onLine && currentUser) fetchCloudDocs();
       })
       .subscribe();
   }
 
   window.addEventListener('online', async () => {
+    if (!currentUser) return;
     updateStatusUI('🔄 इंटरनेट आले — सिंक होत आहे...', false);
     await syncPendingQueue();
     await fetchCloudDocs();
@@ -743,7 +864,8 @@
       name: docObj.name,
       folder: docObj.folder,
       pages: cleanPages,
-      created_at: docObj.createdAt
+      created_at: docObj.createdAt,
+      user_id: currentUser ? currentUser.id : undefined
     };
     const { error } = await sb.from('documents').upsert(payload, { onConflict: 'id' });
     if (error) throw error;
@@ -787,7 +909,7 @@
     showUpload('🗑️ हटवत आहे...');
     try {
       for (const id of selectedDocIds) {
-        if (navigator.onLine && sb) {
+        if (navigator.onLine && sb && currentUser) {
           try { await deleteDocFromSupabase(id); } catch (e) { await addPendingDelete(id); }
         } else {
           await addPendingDelete(id);
@@ -862,7 +984,7 @@
     showUpload('🗑️ अपडेट होत आहे...');
     try {
       if (doc.pages.length === 0) {
-        if (navigator.onLine && sb) {
+        if (navigator.onLine && sb && currentUser) {
           try { await deleteDocFromSupabase(activeDocId); } catch (e) { await addPendingDelete(activeDocId); }
         } else {
           await addPendingDelete(activeDocId);
@@ -870,7 +992,7 @@
         docs = docs.filter(d => String(d.id) !== activeDocId);
         closeDocDetail();
       } else {
-        if (navigator.onLine && sb) {
+        if (navigator.onLine && sb && currentUser) {
           try { await saveDocToSupabase(doc); doc.pendingMeta = false; } catch (e) { doc.pendingMeta = true; }
         } else {
           doc.pendingMeta = true;
@@ -903,7 +1025,7 @@
       doc.name = n.trim();
       showUpload('✏️ नाव सेव्ह होत आहे...');
       try {
-        if (navigator.onLine && sb) {
+        if (navigator.onLine && sb && currentUser) {
           try { await saveDocToSupabase(doc); doc.pendingMeta = false; } catch (e) { doc.pendingMeta = true; }
         } else {
           doc.pendingMeta = true;
@@ -937,7 +1059,7 @@
     showUpload('🗑️ पान हटवत आहे...');
     try {
       if (doc.pages.length === 0) {
-        if (navigator.onLine && sb) {
+        if (navigator.onLine && sb && currentUser) {
           try { await deleteDocFromSupabase(activeDocId); } catch (e) { await addPendingDelete(activeDocId); }
         } else {
           await addPendingDelete(activeDocId);
@@ -945,7 +1067,7 @@
         docs = docs.filter(d => String(d.id) !== activeDocId);
         closeDocDetail();
       } else {
-        if (navigator.onLine && sb) {
+        if (navigator.onLine && sb && currentUser) {
           try { await saveDocToSupabase(doc); doc.pendingMeta = false; } catch (e) { doc.pendingMeta = true; }
         } else {
           doc.pendingMeta = true;
@@ -1105,11 +1227,11 @@
       activeDocId = camTargetDocId; changedDoc = doc;
     } else {
       const id = String(Date.now());
-      changedDoc = { id, name: getAutoName(prefixLabel), folder: activeFolder==='All'?folders[0]:activeFolder, createdAt: Date.now(), pages: newPages, pendingMeta: isOfflineSaved };
+      changedDoc = { id, name: getAutoName(prefixLabel), folder: activeFolder==='All'?folders[0]:activeFolder, createdAt: Date.now(), pages: newPages, pendingMeta: isOfflineSaved, user_id: currentUser ? currentUser.id : undefined };
       docs.unshift(changedDoc); activeDocId = id;
     }
 
-    if (!isOfflineSaved && navigator.onLine && sb) {
+    if (!isOfflineSaved && navigator.onLine && sb && currentUser) {
       try { await saveDocToSupabase(changedDoc); changedDoc.pendingMeta = false; }
       catch (e) { changedDoc.pendingMeta = true; isOfflineSaved = true; }
     } else {
@@ -1118,7 +1240,7 @@
 
     await saveDocsCache(docs);
     renderDocs(); renderDocDetail();
-    updateStatusUI(isOfflineSaved ? `⏳ ऑफलाईन सेव्ह (${getPendingCount()} सिंक बाकी)` : '☁️ Cloud सिंक सुरू', isOfflineSaved);
+    updateStatusUI(isOfflineSaved ? `⏳ ऑफलाईन सेव्ह (${getPendingCount()} सिंक बाकी)` : '🔒 सुरक्षित Cloud सिंक', isOfflineSaved);
     document.getElementById('docDetailModal').classList.add('open');
   }
 
@@ -1453,13 +1575,14 @@
           folder: activeFolder==='All'?folders[0]:activeFolder,
           createdAt: Date.now(),
           pages: [pageObj],
-          pendingMeta: isOfflineSaved
+          pendingMeta: isOfflineSaved,
+          user_id: currentUser ? currentUser.id : undefined
         };
         docs.unshift(changedDoc);
         activeDocId = id;
       }
 
-      if (!isOfflineSaved && navigator.onLine && sb) {
+      if (!isOfflineSaved && navigator.onLine && sb && currentUser) {
         document.getElementById('uploadMsg').textContent = '🔄 Supabase डेटाबेस सिंक होत आहे...';
         try { await saveDocToSupabase(changedDoc); changedDoc.pendingMeta = false; }
         catch (e) { changedDoc.pendingMeta = true; isOfflineSaved = true; }
@@ -1470,7 +1593,7 @@
       await saveDocsCache(docs);
       closeView('filterModal');
       renderDocs(); renderDocDetail();
-      updateStatusUI(isOfflineSaved ? `⏳ ऑफलाईन सेव्ह (${getPendingCount()} सिंक बाकी)` : '☁️ Cloud सिंक सुरू', isOfflineSaved);
+      updateStatusUI(isOfflineSaved ? `⏳ ऑफलाईन सेव्ह (${getPendingCount()} सिंक बाकी)` : '🔒 सुरक्षित Cloud सिंक', isOfflineSaved);
       document.getElementById('docDetailModal').classList.add('open');
     } finally {
       hideUpload();
@@ -1523,17 +1646,19 @@
     }
   }
 
-  // सुरुवात: आधी लोकल कॅश दाखवा, नंतर इंटरनेट असल्यास सिंक करा
+  // सुरुवात: आधी लॉगिन सेशन तपासा
   (async function initApp() {
-    renderFolders();
-    docs = await loadDocsCache();
-    renderDocs();
-    if (navigator.onLine && sb) {
-      await syncPendingQueue();
-      await fetchCloudDocs();
-      startRealtimeSync();
+    if (!sb) {
+      document.getElementById('authMsg').className = 'auth-msg err';
+      document.getElementById('authMsg').textContent = 'Supabase जोडता आले नाही (इंटरनेट तपासा).';
+      return;
+    }
+    const { data: { session } } = await sb.auth.getSession();
+    if (session && session.user) {
+      currentUser = session.user;
+      onUserAuthenticated();
     } else {
-      updateStatusUI('📴 ऑफलाईन मोड (फोनवर सेव्ह)', true);
+      document.getElementById('authOverlay').style.display = 'flex';
     }
   })();
 </script>
