@@ -58,6 +58,13 @@
     .auth-msg.err { color: var(--danger); }
     .auth-msg.ok { color: var(--primary); }
 
+    /* Polished Look & Feel */
+    .doc-card { transition: transform 0.12s ease, box-shadow 0.12s ease; }
+    .doc-card:active { transform: scale(0.985); }
+    .tool-card { transition: transform 0.12s ease, background 0.15s ease; }
+    .tool-card:active { transform: scale(0.96); }
+    .page-card { transition: transform 0.12s ease; box-shadow: 0 2px 6px rgba(0,0,0,0.06); }
+    .page-card:active { transform: scale(0.98); }
     header {
       background: #1e293b; color: #fff; padding: 12px 14px;
       display: flex; justify-content: space-between; align-items: center;
@@ -807,7 +814,7 @@
   let pageSelectMode = false, selectedPageIdxs = new Set();
   let cvReady = false, cvLoading = false;
 
-  let rawImg = null, rawRotation = 0;
+  let rawImg = null, rawRotation = 0, currentRawDataUrl = null;
   let corners = [{x:0.08,y:0.08},{x:0.92,y:0.08},{x:0.92,y:0.92},{x:0.08,y:0.92}];
   let draggingIdx = -1;
   let croppedCanvas = null;
@@ -947,14 +954,30 @@
         let docModified = Boolean(doc.pendingMeta);
         for (let i = 0; i < doc.pages.length; i++) {
           const p = doc.pages[i];
-          if (p.pending || (p.url && p.url.startsWith('data:'))) {
+          if (p.pending || (p.url && p.url.startsWith('data:')) || (p.rawUrl && p.rawUrl.startsWith('data:'))) {
             updateStatusUI(`⬆️ अपलोड होत आहे (${doc.name})...`, false);
-            const up = await uploadToCloudinary(p.url);
+            let finalUrl = p.url;
+            let finalSizeKB = p.sizeKB;
+            if (p.url && p.url.startsWith('data:')) {
+              const up = await uploadToCloudinary(p.url);
+              finalUrl = up.url;
+              finalSizeKB = up.sizeKB;
+            }
+            let finalRawUrl = p.rawUrl || finalUrl;
+            if (p.rawUrl && p.rawUrl.startsWith('data:')) {
+              if (p.rawUrl === p.url) {
+                finalRawUrl = finalUrl;
+              } else {
+                const upRaw = await uploadToCloudinary(p.rawUrl);
+                finalRawUrl = upRaw.url;
+              }
+            }
             doc.pages[i] = {
-              url: up.url,
+              url: finalUrl,
+              rawUrl: finalRawUrl,
               corners: p.corners,
               filter: p.filter,
-              sizeKB: up.sizeKB,
+              sizeKB: finalSizeKB,
               pending: false
             };
             docModified = true;
@@ -1002,7 +1025,7 @@
 
   async function saveDocToSupabase(docObj) {
     const cleanPages = docObj.pages.map(p => ({
-      url: p.url, corners: p.corners, filter: p.filter, sizeKB: p.sizeKB
+      url: p.url, rawUrl: p.rawUrl || p.url, corners: p.corners, filter: p.filter, sizeKB: p.sizeKB
     }));
     const payload = {
       id: String(docObj.id),
@@ -1323,7 +1346,8 @@
     corners = JSON.parse(JSON.stringify(page.corners || [{x:0.05,y:0.05},{x:0.95,y:0.05},{x:0.95,y:0.95},{x:0.05,y:0.95}]));
     currentFilter = page.filter || 'magic'; watermarkText = ''; sigDataUrl = null;
     closeView('pageViewerModal');
-    loadRawImage(page.url, false);
+    // Always open the original uncropped photo (rawUrl) if available, fallback to url for older docs
+    loadRawImage(page.rawUrl || page.url, false);
   }
   async function deleteSinglePage() {
     if (!confirm('हे पान हटवायचे का?')) return;
@@ -1690,6 +1714,7 @@
   }
 
   function loadRawImage(src, tryAuto) {
+    currentRawDataUrl = src;
     const img = new Image();
     img.crossOrigin = "anonymous";
     img.onload = () => {
@@ -2069,8 +2094,16 @@
   async function saveFinalPage() {
     const finalDataUrl = getSmartCompressedDataUrl(document.getElementById('filterCanvas'), currentFilter);
     const approxKB = Math.round((finalDataUrl.length * 0.75) / 1024);
+    let existingRawUrl = null;
+    if (editingExistingPage) {
+      const edoc = docs.find(d => String(d.id) === activeDocId);
+      if (edoc && edoc.pages[activePageIdx]) {
+        existingRawUrl = edoc.pages[activePageIdx].rawUrl || edoc.pages[activePageIdx].url;
+      }
+    }
     const pageObj = {
       url: finalDataUrl,
+      rawUrl: editingExistingPage ? (existingRawUrl || currentRawDataUrl) : (currentRawDataUrl || finalDataUrl),
       corners: JSON.parse(JSON.stringify(corners)),
       filter: currentFilter,
       sizeKB: approxKB,
