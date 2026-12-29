@@ -1611,30 +1611,67 @@
       try {
         statusEl.textContent = '🔍 कागदाच्या कडा शोधत आहे...';
         const srcC = getRotatedRawCanvas();
-        const scale = Math.min(1, 500 / Math.max(srcC.width, srcC.height));
+        const scale = Math.min(1, 520 / Math.max(srcC.width, srcC.height));
         const tmp = document.createElement('canvas');
         tmp.width = Math.round(srcC.width * scale); tmp.height = Math.round(srcC.height * scale);
         tmp.getContext('2d').drawImage(srcC, 0, 0, tmp.width, tmp.height);
 
-        const src = cv.imread(tmp), gray = new cv.Mat(), blurred = new cv.Mat(), edged = new cv.Mat();
-        const contours = new cv.MatVector(), hierarchy = new cv.Mat();
+        const src = cv.imread(tmp);
+        const gray = new cv.Mat();
+        const blurred = new cv.Mat();
         cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY, 0);
         cv.GaussianBlur(gray, blurred, new cv.Size(5, 5), 0);
-        cv.Canny(blurred, edged, 75, 200);
-        cv.findContours(edged, contours, hierarchy, cv.RETR_LIST, cv.CHAIN_APPROX_SIMPLE);
 
+        const minArea = tmp.width * tmp.height * 0.14;
+        const maxAreaLimit = tmp.width * tmp.height * 0.98;
         let maxArea = 0, bestQuad = null;
-        const minArea = tmp.width * tmp.height * 0.12;
-        for (let i = 0; i < contours.size(); i++) {
-          const cnt = contours.get(i), area = cv.contourArea(cnt);
-          if (area > minArea && area > maxArea) {
-            const peri = cv.arcLength(cnt, true), approx = new cv.Mat();
-            cv.approxPolyDP(cnt, approx, 0.02 * peri, true);
-            if (approx.rows === 4) { maxArea = area; if (bestQuad) bestQuad.delete(); bestQuad = approx; }
-            else approx.delete();
+
+        const checkContours = (binaryMat) => {
+          const contours = new cv.MatVector(), hierarchy = new cv.Mat();
+          cv.findContours(binaryMat, contours, hierarchy, cv.RETR_LIST, cv.CHAIN_APPROX_SIMPLE);
+          for (let i = 0; i < contours.size(); i++) {
+            const cnt = contours.get(i);
+            const area = cv.contourArea(cnt);
+            if (area > minArea && area < maxAreaLimit && area > maxArea) {
+              const peri = cv.arcLength(cnt, true);
+              const approx = new cv.Mat();
+              cv.approxPolyDP(cnt, approx, 0.025 * peri, true);
+              if (approx.rows === 4 && cv.isContourConvex(approx)) {
+                maxArea = area;
+                if (bestQuad) bestQuad.delete();
+                bestQuad = approx;
+              } else {
+                approx.delete();
+              }
+            }
+            cnt.delete();
           }
-          cnt.delete();
+          contours.delete(); hierarchy.delete();
+        };
+
+        // Pass 1: Multi-Canny + Dilate (works on strong & soft paper borders)
+        const kernel = cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(3, 3));
+        const thresholds = [[50, 150], [30, 100], [75, 200]];
+        for (const [t1, t2] of thresholds) {
+          const edged = new cv.Mat(), dilated = new cv.Mat();
+          cv.Canny(blurred, edged, t1, t2);
+          cv.dilate(edged, dilated, kernel, new cv.Point(-1, -1), 1);
+          checkContours(dilated);
+          edged.delete(); dilated.delete();
+          if (bestQuad) break;
         }
+
+        // Pass 2: Adaptive Threshold fallback for shadowed / low-contrast desks
+        if (!bestQuad) {
+          const adapt = new cv.Mat();
+          cv.adaptiveThreshold(blurred, adapt, 255, cv.ADAPTIVE_THRESH_GAUSSIAN_C, cv.THRESH_BINARY_INV, 15, 7);
+          const dilated2 = new cv.Mat();
+          cv.dilate(adapt, dilated2, kernel, new cv.Point(-1, -1), 1);
+          checkContours(dilated2);
+          adapt.delete(); dilated2.delete();
+        }
+        kernel.delete();
+
         if (bestQuad) {
           const pts = [];
           for (let i = 0; i < 4; i++) pts.push({ x: bestQuad.data32S[i*2]/tmp.width, y: bestQuad.data32S[i*2+1]/tmp.height });
@@ -1643,9 +1680,11 @@
           const rem = [pts[1], pts[2]].sort((a,b) => (a.y-a.x)-(b.y-b.x));
           corners = [tl, rem[0], br, rem[1]].map(p => ({ x: Math.min(0.99, Math.max(0.01, p.x)), y: Math.min(0.99, Math.max(0.01, p.y)) }));
           bestQuad.delete(); drawCropper();
-          statusEl.textContent = '✅ कडा आपोआप निवडल्या आहेत';
-        } else statusEl.textContent = 'कडा स्पष्ट सापडल्या नाहीत — हाताने ड्रॅग करा';
-        src.delete(); gray.delete(); blurred.delete(); edged.delete(); contours.delete(); hierarchy.delete();
+          statusEl.textContent = '✅ कागदाच्या कडा आपोआप निवडल्या आहेत';
+        } else {
+          statusEl.textContent = 'कडा स्पष्ट सापडल्या नाहीत — बिंदू किंवा रेषा हाताने ड्रॅग करा';
+        }
+        src.delete(); gray.delete(); blurred.delete();
       } catch (e) { statusEl.textContent = 'त्रुटी — चार बिंदू हाताने ड्रॅग करा'; }
     });
   }
@@ -1688,28 +1727,84 @@
     canvas.width = Math.round(srcC.width * scale); canvas.height = Math.round(srcC.height * scale);
     const ctx = canvas.getContext('2d'); ctx.drawImage(srcC, 0, 0, canvas.width, canvas.height);
 
+    // Subtle dark overlay outside crop polygon
+    ctx.save();
+    ctx.fillStyle = 'rgba(0,0,0,0.38)';
+    ctx.beginPath();
+    ctx.rect(0, 0, canvas.width, canvas.height);
+    corners.forEach((p, i) => {
+      const x = p.x * canvas.width, y = p.y * canvas.height;
+      i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+    });
+    ctx.closePath();
+    ctx.fill('evenodd');
+    ctx.restore();
+
+    // Crop outline
     ctx.strokeStyle = '#14b8a6'; ctx.lineWidth = 3; ctx.beginPath();
     corners.forEach((p, i) => { const x = p.x*canvas.width, y = p.y*canvas.height; i===0?ctx.moveTo(x,y):ctx.lineTo(x,y); });
     ctx.closePath(); ctx.stroke();
+
+    // Edge Mid-Handles (like CamScanner)
+    for (let i = 0; i < 4; i++) {
+      const a = corners[i], b = corners[(i + 1) % 4];
+      const mx = ((a.x + b.x) / 2) * canvas.width;
+      const my = ((a.y + b.y) / 2) * canvas.height;
+      ctx.fillStyle = '#5eead4'; ctx.beginPath(); ctx.arc(mx, my, 7.5, 0, Math.PI*2); ctx.fill();
+      ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 2; ctx.stroke();
+    }
+
+    // Corner Handles
     corners.forEach(p => {
       const x = p.x*canvas.width, y = p.y*canvas.height;
-      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x, y, 11, 0, Math.PI*2); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x, y, 12, 0, Math.PI*2); ctx.fill();
       ctx.strokeStyle = '#14b8a6'; ctx.lineWidth = 3; ctx.stroke();
     });
   }
 
   const cc = document.getElementById('cropCanvas');
+  let draggingEdge = -1, dragStartPos = null, dragOrigA = null, dragOrigB = null;
   function getNormPos(e) {
     const r = cc.getBoundingClientRect(), t = e.touches ? e.touches[0] : e;
     return { x: Math.min(0.99, Math.max(0.01, (t.clientX-r.left)/r.width)), y: Math.min(0.99, Math.max(0.01, (t.clientY-r.top)/r.height)) };
   }
   cc.addEventListener('pointerdown', e => {
-    const p = getNormPos(e); let minD = 0.12, idx = -1;
+    const p = getNormPos(e);
+    let minD = 0.11, idx = -1;
     corners.forEach((c, i) => { const d = Math.hypot(c.x-p.x, c.y-p.y); if (d < minD) { minD = d; idx = i; } });
-    draggingIdx = idx;
+    if (idx !== -1) {
+      draggingIdx = idx; draggingEdge = -1;
+      return;
+    }
+    // Check edge mid-handles
+    let minED = 0.10, eIdx = -1;
+    for (let i = 0; i < 4; i++) {
+      const a = corners[i], b = corners[(i + 1) % 4];
+      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+      const d = Math.hypot(mx - p.x, my - p.y);
+      if (d < minED) { minED = d; eIdx = i; }
+    }
+    if (eIdx !== -1) {
+      draggingEdge = eIdx;
+      dragStartPos = p;
+      dragOrigA = { ...corners[eIdx] };
+      dragOrigB = { ...corners[(eIdx + 1) % 4] };
+    }
   });
-  cc.addEventListener('pointermove', e => { if (draggingIdx === -1) return; corners[draggingIdx] = getNormPos(e); drawCropper(); });
-  window.addEventListener('pointerup', () => draggingIdx = -1);
+  cc.addEventListener('pointermove', e => {
+    if (draggingIdx !== -1) {
+      corners[draggingIdx] = getNormPos(e);
+      drawCropper();
+    } else if (draggingEdge !== -1 && dragStartPos) {
+      const p = getNormPos(e);
+      const dx = p.x - dragStartPos.x, dy = p.y - dragStartPos.y;
+      const iA = draggingEdge, iB = (draggingEdge + 1) % 4;
+      corners[iA] = { x: Math.min(0.99, Math.max(0.01, dragOrigA.x + dx)), y: Math.min(0.99, Math.max(0.01, dragOrigA.y + dy)) };
+      corners[iB] = { x: Math.min(0.99, Math.max(0.01, dragOrigB.x + dx)), y: Math.min(0.99, Math.max(0.01, dragOrigB.y + dy)) };
+      drawCropper();
+    }
+  });
+  window.addEventListener('pointerup', () => { draggingIdx = -1; draggingEdge = -1; });
 
   function goToFilterStep() {
     const srcC = getRotatedRawCanvas(), sCtx = srcC.getContext('2d');
@@ -1805,6 +1900,41 @@
     ctx.putImageData(imgData, 0, 0);
   }
 
+  function computeLocalBackground(srcData, w, h, blockSize = 48) {
+    // Fast downsampled illumination map (CamScanner-style shadow removal)
+    const gw = Math.max(2, Math.ceil(w / blockSize));
+    const gh = Math.max(2, Math.ceil(h / blockSize));
+    const grid = new Float32Array(gw * gh * 3);
+    for (let gy = 0; gy < gh; gy++) {
+      const y0 = gy * blockSize, y1 = Math.min(h, y0 + blockSize);
+      for (let gx = 0; gx < gw; gx++) {
+        const x0 = gx * blockSize, x1 = Math.min(w, x0 + blockSize);
+        let maxR = 1, maxG = 1, maxB = 1;
+        // Sample 85th-percentile-like bright pixels inside each block
+        const step = Math.max(1, Math.floor(Math.min(x1 - x0, y1 - y0) / 8));
+        let sumR = 0, sumG = 0, sumB = 0, cnt = 0;
+        const vals = [];
+        for (let y = y0; y < y1; y += step) {
+          for (let x = x0; x < x1; x += step) {
+            const idx = (y * w + x) * 4;
+            const lum = 0.299 * srcData[idx] + 0.587 * srcData[idx+1] + 0.114 * srcData[idx+2];
+            vals.push({ lum, r: srcData[idx], g: srcData[idx+1], b: srcData[idx+2] });
+          }
+        }
+        vals.sort((a, b) => b.lum - a.lum);
+        const topK = Math.max(1, Math.floor(vals.length * 0.25));
+        for (let k = 0; k < topK; k++) {
+          sumR += vals[k].r; sumG += vals[k].g; sumB += vals[k].b; cnt++;
+        }
+        const gi = (gy * gw + gx) * 3;
+        grid[gi] = Math.max(60, sumR / cnt);
+        grid[gi + 1] = Math.max(60, sumG / cnt);
+        grid[gi + 2] = Math.max(60, sumB / cnt);
+      }
+    }
+    return { grid, gw, gh, blockSize };
+  }
+
   function setFilter(f) {
     currentFilter = f;
     document.querySelectorAll('.f-chip[data-f]').forEach(b => b.classList.toggle('active', b.dataset.f === f));
@@ -1818,6 +1948,7 @@
     if (f !== 'original' || bright !== 0 || cont !== 0) {
       const id = ctx.getImageData(0, 0, out.width, out.height), d = id.data;
       const cf = (259 * (cont + 255)) / (255 * (259 - cont));
+      const bgMap = (f === 'magic') ? computeLocalBackground(d, out.width, out.height, Math.max(36, Math.round(Math.min(out.width, out.height) / 14))) : null;
       for (let i = 0; i < d.length; i += 4) {
         let r = d[i], g = d[i+1], b = d[i+2];
         if (f === 'colorhd') {
@@ -1839,15 +1970,33 @@
         }
         else if (f === 'natural') { r=(r-128)*1.15+145; g=(g-128)*1.15+145; b=(b-128)*1.15+145; }
         else if (f === 'magic') {
-          // CamScanner-style Magic Color: Pure white paper background + dark crisp text
-          const avg = (r+g+b)/3;
-          const chroma = Math.max(r,g,b) - Math.min(r,g,b);
-          if (avg > 165 && chroma < 38) {
-            r = g = b = 255; // Pure uniform white shrinks file size by ~70%!
-          } else if (avg > 145 && chroma < 28) {
-            r = Math.min(255, r + 65); g = Math.min(255, g + 65); b = Math.min(255, b + 65);
+          // Adaptive Shadow-Free Magic Color (matches CamScanner)
+          const px = (i >> 2) % out.width;
+          const py = ((i >> 2) / out.width) | 0;
+          const gx = Math.min(bgMap.gw - 1, Math.floor(px / bgMap.blockSize));
+          const gy = Math.min(bgMap.gh - 1, Math.floor(py / bgMap.blockSize));
+          const gi = (gy * bgMap.gw + gx) * 3;
+          const bgR = bgMap.grid[gi], bgG = bgMap.grid[gi + 1], bgB = bgMap.grid[gi + 2];
+          // Normalize pixel against local paper brightness (removes top shadows!)
+          r = Math.min(255, (r / bgR) * 255);
+          g = Math.min(255, (g / bgG) * 255);
+          b = Math.min(255, (b / bgB) * 255);
+          const avg = (r + g + b) / 3;
+          const chroma = Math.max(r, g, b) - Math.min(r, g, b);
+          if (avg > 212 && chroma < 32) {
+            r = g = b = 255; // Pure uniform white background
           } else {
-            r = (r - 128) * 1.45 + 108; g = (g - 128) * 1.45 + 108; b = (b - 128) * 1.45 + 108;
+            // Boost text contrast and keep blue/red ink vivid
+            r = (r - 128) * 1.42 + 122;
+            g = (g - 128) * 1.42 + 122;
+            b = (b - 128) * 1.42 + 122;
+            if (chroma > 18) {
+              const sat = 1.25;
+              const na = (r + g + b) / 3;
+              r = na + (r - na) * sat;
+              g = na + (g - na) * sat;
+              b = na + (b - na) * sat;
+            }
           }
         } else if (f === 'gray') { const gr = 0.299*r+0.587*g+0.114*b; r=g=b=gr; }
         else if (f === 'bw') { const gr = 0.299*r+0.587*g+0.114*b; r=g=b=gr>152?255:(gr<95?0:(gr-95)*4); }
@@ -1920,63 +2069,49 @@
   async function saveFinalPage() {
     const finalDataUrl = getSmartCompressedDataUrl(document.getElementById('filterCanvas'), currentFilter);
     const approxKB = Math.round((finalDataUrl.length * 0.75) / 1024);
-    showUpload(navigator.onLine ? '☁️ क्लाउडवर सेव्ह होत आहे...' : '📴 ऑफलाईन सेव्ह होत आहे...');
-    let isOfflineSaved = false;
-    let pageObj = null;
+    const pageObj = {
+      url: finalDataUrl,
+      corners: JSON.parse(JSON.stringify(corners)),
+      filter: currentFilter,
+      sizeKB: approxKB,
+      pending: true
+    };
 
-    if (navigator.onLine) {
-      try {
-        const uploaded = await uploadToCloudinary(finalDataUrl);
-        pageObj = { url: uploaded.url, corners: JSON.parse(JSON.stringify(corners)), filter: currentFilter, sizeKB: uploaded.sizeKB, pending: false };
-      } catch (e) {
-        isOfflineSaved = true;
-        pageObj = { url: finalDataUrl, corners: JSON.parse(JSON.stringify(corners)), filter: currentFilter, sizeKB: approxKB, pending: true };
-      }
+    let changedDoc = null;
+    if (editingExistingPage) {
+      const doc = docs.find(d => String(d.id) === activeDocId);
+      doc.pages[activePageIdx] = pageObj;
+      changedDoc = doc;
+    } else if (camTargetDocId) {
+      const doc = docs.find(d => String(d.id) === camTargetDocId);
+      doc.pages.push(pageObj);
+      changedDoc = doc;
     } else {
-      isOfflineSaved = true;
-      pageObj = { url: finalDataUrl, corners: JSON.parse(JSON.stringify(corners)), filter: currentFilter, sizeKB: approxKB, pending: true };
+      const id = String(Date.now());
+      changedDoc = {
+        id,
+        name: getAutoName(currentCamMode === 'ID Photo' ? 'ID_Photo' : 'Scan'),
+        folder: activeFolder === 'All' ? folders[0] : activeFolder,
+        createdAt: Date.now(),
+        pages: [pageObj],
+        pendingMeta: true,
+        user_id: currentUser ? currentUser.id : undefined
+      };
+      docs.unshift(changedDoc);
+      activeDocId = id;
     }
+    changedDoc.pendingMeta = true;
 
-    try {
-      let changedDoc = null;
-      if (editingExistingPage) {
-        const doc = docs.find(d => String(d.id) === activeDocId);
-        doc.pages[activePageIdx] = pageObj;
-        changedDoc = doc;
-      } else if (camTargetDocId) {
-        const doc = docs.find(d => String(d.id) === camTargetDocId);
-        doc.pages.push(pageObj);
-        changedDoc = doc;
-      } else {
-        const id = String(Date.now());
-        changedDoc = {
-          id,
-          name: getAutoName(currentCamMode === 'ID Photo' ? 'ID_Photo' : 'Scan'),
-          folder: activeFolder==='All'?folders[0]:activeFolder,
-          createdAt: Date.now(),
-          pages: [pageObj],
-          pendingMeta: isOfflineSaved,
-          user_id: currentUser ? currentUser.id : undefined
-        };
-        docs.unshift(changedDoc);
-        activeDocId = id;
-      }
+    // Instant UI update (no 6-second wait!)
+    await saveDocsCache(docs);
+    closeView('filterModal');
+    renderDocs(); renderDocDetail();
+    document.getElementById('docDetailModal').classList.add('open');
+    updateStatusUI(navigator.onLine ? '⬆️ क्लाउड सिंक सुरू...' : `⏳ ऑफलाईन सेव्ह (${getPendingCount()} सिंक बाकी)`, !navigator.onLine);
 
-      if (!isOfflineSaved && navigator.onLine && sb && currentUser) {
-        document.getElementById('uploadMsg').textContent = '🔄 Supabase डेटाबेस सिंक होत आहे...';
-        try { await saveDocToSupabase(changedDoc); changedDoc.pendingMeta = false; }
-        catch (e) { changedDoc.pendingMeta = true; isOfflineSaved = true; }
-      } else {
-        changedDoc.pendingMeta = true;
-      }
-
-      await saveDocsCache(docs);
-      closeView('filterModal');
-      renderDocs(); renderDocDetail();
-      updateStatusUI(isOfflineSaved ? `⏳ ऑफलाईन सेव्ह (${getPendingCount()} सिंक बाकी)` : '🔒 सुरक्षित Cloud सिंक', isOfflineSaved);
-      document.getElementById('docDetailModal').classList.add('open');
-    } finally {
-      hideUpload();
+    // Background Cloud Upload (Cloudinary + Supabase)
+    if (navigator.onLine) {
+      syncPendingQueue();
     }
   }
 
