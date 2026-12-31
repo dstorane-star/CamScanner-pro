@@ -1260,15 +1260,36 @@
     }
   }
 
+  function compressRawForStorage(srcDataUrl) {
+    return new Promise((resolve) => {
+      if (!srcDataUrl || !srcDataUrl.startsWith('data:')) return resolve(srcDataUrl);
+      const img = new Image();
+      img.onload = () => {
+        const MAX_RAW = 1400;
+        let w = img.width, h = img.height;
+        if (Math.max(w, h) > MAX_RAW) {
+          const s = MAX_RAW / Math.max(w, h);
+          w = Math.round(w * s); h = Math.round(h * s);
+        }
+        const c = document.createElement('canvas');
+        c.width = w; c.height = h;
+        c.getContext('2d').drawImage(img, 0, 0, w, h);
+        resolve(c.toDataURL('image/jpeg', 0.58));
+      };
+      img.onerror = () => resolve(srcDataUrl);
+      img.src = srcDataUrl;
+    });
+  }
+
   function getSmartCompressedDataUrl(canvas, filterName) {
-    // CamScanner-style smart compression: low file size with sharp HD readability
-    const q = (filterName === 'colorhd' || filterName === 'original') ? 0.80 : 0.72;
+    // Ultra-Low Storage + Crisp HD (CamScanner-like ~200-350 KB/page)
+    const q = (filterName === 'colorhd' || filterName === 'original') ? 0.72 : 0.68;
     return canvas.toDataURL('image/jpeg', q);
   }
 
   function optimizeCloudUrl(url) {
     if (!url || !url.includes('res.cloudinary.com') || url.includes('/q_auto')) return url;
-    return url.replace('/image/upload/', '/image/upload/q_auto:good,f_auto/');
+    return url.replace('/image/upload/', '/image/upload/q_auto:good,f_webp/');
   }
 
   // =====================================================================
@@ -1456,8 +1477,8 @@
     const v = document.getElementById('liveVideo'); v.style.display = 'block';
     try {
       const constraints = isHDMode
-        ? { video: { facingMode: 'environment', width: { ideal: 2560, min: 1280 }, height: { ideal: 1920, min: 720 }, focusMode: 'continuous' }, audio: false }
-        : { video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false };
+        ? { video: { facingMode: 'environment', width: { ideal: 3840, min: 1280 }, height: { ideal: 2160, min: 720 }, focusMode: 'continuous' }, audio: false }
+        : { video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false };
       camStream = await navigator.mediaDevices.getUserMedia(constraints);
       v.srcObject = camStream;
       if (isFlashOn) applyFlashConstraint(true);
@@ -1525,7 +1546,7 @@
     if (!v.videoWidth) { document.getElementById('nativeCamInput').click(); return; }
     const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight;
     c.getContext('2d').drawImage(v, 0, 0);
-    handleCapturedDataUrl(c.toDataURL('image/jpeg', 0.95));
+    handleCapturedDataUrl(c.toDataURL('image/jpeg', 0.98));
   }
   function handleFile(e) {
     const f = e.target.files[0]; if (!f) return;
@@ -1733,7 +1754,7 @@
 
   function getRotatedRawCanvas() {
     const c = document.createElement('canvas');
-    const MAX = 1800;
+    const MAX = 1600;
     let w = rawImg.width, h = rawImg.height;
     if (Math.max(w, h) > MAX) { const s = MAX / Math.max(w, h); w = Math.round(w*s); h = Math.round(h*s); }
     if (rawRotation % 180 !== 0) { c.width = h; c.height = w; } else { c.width = w; c.height = h; }
@@ -1926,38 +1947,45 @@
   }
 
   function computeLocalBackground(srcData, w, h, blockSize = 48) {
-    // Fast downsampled illumination map (CamScanner-style shadow removal)
+    // Luminance-only illumination map (prevents blue/purple color cast like CamScanner)
     const gw = Math.max(2, Math.ceil(w / blockSize));
     const gh = Math.max(2, Math.ceil(h / blockSize));
-    const grid = new Float32Array(gw * gh * 3);
+    const grid = new Float32Array(gw * gh);
     for (let gy = 0; gy < gh; gy++) {
       const y0 = gy * blockSize, y1 = Math.min(h, y0 + blockSize);
       for (let gx = 0; gx < gw; gx++) {
         const x0 = gx * blockSize, x1 = Math.min(w, x0 + blockSize);
-        let maxR = 1, maxG = 1, maxB = 1;
-        // Sample 85th-percentile-like bright pixels inside each block
         const step = Math.max(1, Math.floor(Math.min(x1 - x0, y1 - y0) / 8));
-        let sumR = 0, sumG = 0, sumB = 0, cnt = 0;
-        const vals = [];
+        const lums = [];
         for (let y = y0; y < y1; y += step) {
           for (let x = x0; x < x1; x += step) {
             const idx = (y * w + x) * 4;
-            const lum = 0.299 * srcData[idx] + 0.587 * srcData[idx+1] + 0.114 * srcData[idx+2];
-            vals.push({ lum, r: srcData[idx], g: srcData[idx+1], b: srcData[idx+2] });
+            lums.push(0.299 * srcData[idx] + 0.587 * srcData[idx + 1] + 0.114 * srcData[idx + 2]);
           }
         }
-        vals.sort((a, b) => b.lum - a.lum);
-        const topK = Math.max(1, Math.floor(vals.length * 0.25));
-        for (let k = 0; k < topK; k++) {
-          sumR += vals[k].r; sumG += vals[k].g; sumB += vals[k].b; cnt++;
-        }
-        const gi = (gy * gw + gx) * 3;
-        grid[gi] = Math.max(60, sumR / cnt);
-        grid[gi + 1] = Math.max(60, sumG / cnt);
-        grid[gi + 2] = Math.max(60, sumB / cnt);
+        lums.sort((a, b) => b - a);
+        const topK = Math.max(1, Math.floor(lums.length * 0.25));
+        let sum = 0;
+        for (let k = 0; k < topK; k++) sum += lums[k];
+        grid[gy * gw + gx] = Math.max(70, sum / topK);
       }
     }
     return { grid, gw, gh, blockSize };
+  }
+
+  function sampleBgBilinear(bgMap, px, py) {
+    const gx = Math.max(0, Math.min(bgMap.gw - 1.001, px / bgMap.blockSize));
+    const gy = Math.max(0, Math.min(bgMap.gh - 1.001, py / bgMap.blockSize));
+    const x0 = Math.floor(gx), y0 = Math.floor(gy);
+    const x1 = Math.min(bgMap.gw - 1, x0 + 1), y1 = Math.min(bgMap.gh - 1, y0 + 1);
+    const fx = gx - x0, fy = gy - y0;
+    const v00 = bgMap.grid[y0 * bgMap.gw + x0];
+    const v10 = bgMap.grid[y0 * bgMap.gw + x1];
+    const v01 = bgMap.grid[y1 * bgMap.gw + x0];
+    const v11 = bgMap.grid[y1 * bgMap.gw + x1];
+    const top = v00 + (v10 - v00) * fx;
+    const bot = v01 + (v11 - v01) * fx;
+    return top + (bot - top) * fy;
   }
 
   function setFilter(f) {
@@ -1973,64 +2001,80 @@
     if (f !== 'original' || bright !== 0 || cont !== 0) {
       const id = ctx.getImageData(0, 0, out.width, out.height), d = id.data;
       const cf = (259 * (cont + 255)) / (255 * (259 - cont));
-      const bgMap = (f === 'magic') ? computeLocalBackground(d, out.width, out.height, Math.max(36, Math.round(Math.min(out.width, out.height) / 14))) : null;
+      const useBg = (f === 'magic' || f === 'colorhd' || f === 'natural' || f === 'gray' || f === 'bw');
+      const bgMap = useBg ? computeLocalBackground(d, out.width, out.height, Math.max(40, Math.round(Math.min(out.width, out.height) / 14))) : null;
+      const w = out.width;
+
       for (let i = 0; i < d.length; i += 4) {
         let r = d[i], g = d[i+1], b = d[i+2];
-        if (f === 'colorhd') {
-          // Color Photo Mode: Lift shadows softly + enhance saturation for crisp natural colors
-          const maxC = Math.max(r, g, b), minC = Math.min(r, g, b);
-          const avg = (r + g + b) / 3;
-          // Gentle shadow lift without blowing out white background
-          const lift = avg < 110 ? 18 : (avg > 215 ? 8 : 10);
-          r = (r - 128) * 1.12 + 128 + lift;
-          g = (g - 128) * 1.12 + 128 + lift;
-          b = (b - 128) * 1.12 + 128 + lift;
-          // Mild vibrance boost
-          if (maxC - minC > 12) {
-            const sat = 1.18;
-            r = avg + (r - avg) * sat;
-            g = avg + (g - avg) * sat;
-            b = avg + (b - avg) * sat;
-          }
+        if (bgMap) {
+          const pIdx = i >> 2;
+          const px = pIdx % w;
+          const py = (pIdx / w) | 0;
+          const bgLum = sampleBgBilinear(bgMap, px, py);
+          const scale = 255 / bgLum;
+          r = Math.min(255, r * scale);
+          g = Math.min(255, g * scale);
+          b = Math.min(255, b * scale);
         }
-        else if (f === 'natural') { r=(r-128)*1.15+145; g=(g-128)*1.15+145; b=(b-128)*1.15+145; }
-        else if (f === 'magic') {
-          // Adaptive Shadow-Free Magic Color (matches CamScanner)
-          const px = (i >> 2) % out.width;
-          const py = ((i >> 2) / out.width) | 0;
-          const gx = Math.min(bgMap.gw - 1, Math.floor(px / bgMap.blockSize));
-          const gy = Math.min(bgMap.gh - 1, Math.floor(py / bgMap.blockSize));
-          const gi = (gy * bgMap.gw + gx) * 3;
-          const bgR = bgMap.grid[gi], bgG = bgMap.grid[gi + 1], bgB = bgMap.grid[gi + 2];
-          // Normalize pixel against local paper brightness (removes top shadows!)
-          r = Math.min(255, (r / bgR) * 255);
-          g = Math.min(255, (g / bgG) * 255);
-          b = Math.min(255, (b / bgB) * 255);
+
+        if (f === 'colorhd') {
           const avg = (r + g + b) / 3;
           const chroma = Math.max(r, g, b) - Math.min(r, g, b);
-          if (avg > 212 && chroma < 32) {
-            r = g = b = 255; // Pure uniform white background
+          if (avg > 218 && chroma < 24) {
+            r = g = b = 255;
           } else {
-            // Boost text contrast and keep blue/red ink vivid
-            r = (r - 128) * 1.42 + 122;
-            g = (g - 128) * 1.42 + 122;
-            b = (b - 128) * 1.42 + 122;
-            if (chroma > 18) {
-              const sat = 1.25;
+            r = (r - 128) * 1.18 + 126;
+            g = (g - 128) * 1.18 + 126;
+            b = (b - 128) * 1.18 + 126;
+            if (chroma > 14) {
               const na = (r + g + b) / 3;
-              r = na + (r - na) * sat;
-              g = na + (g - na) * sat;
-              b = na + (b - na) * sat;
+              r = na + (r - na) * 1.22;
+              g = na + (g - na) * 1.22;
+              b = na + (b - na) * 1.22;
             }
           }
-        } else if (f === 'gray') { const gr = 0.299*r+0.587*g+0.114*b; r=g=b=gr; }
-        else if (f === 'bw') { const gr = 0.299*r+0.587*g+0.114*b; r=g=b=gr>152?255:(gr<95?0:(gr-95)*4); }
-        r = cf*(r+bright-128)+128; g = cf*(g+bright-128)+128; b = cf*(b+bright-128)+128;
-        d[i]=Math.min(255,Math.max(0,r)); d[i+1]=Math.min(255,Math.max(0,g)); d[i+2]=Math.min(255,Math.max(0,b));
+        } else if (f === 'natural') {
+          r = (r - 128) * 1.12 + 138;
+          g = (g - 128) * 1.12 + 138;
+          b = (b - 128) * 1.12 + 138;
+        } else if (f === 'magic') {
+          // CamScanner-style pure white paper + dark crisp text (NO color cast)
+          const avg = (r + g + b) / 3;
+          const chroma = Math.max(r, g, b) - Math.min(r, g, b);
+          if (avg > 205 && chroma < 34) {
+            r = g = b = 255;
+          } else {
+            r = (r - 128) * 1.55 + 108;
+            g = (g - 128) * 1.55 + 108;
+            b = (b - 128) * 1.55 + 108;
+            if (chroma > 20) {
+              const na = (r + g + b) / 3;
+              r = na + (r - na) * 1.28;
+              g = na + (g - na) * 1.28;
+              b = na + (b - na) * 1.28;
+            }
+          }
+        } else if (f === 'gray') {
+          let gr = 0.299 * r + 0.587 * g + 0.114 * b;
+          if (gr > 210) gr = 255;
+          else gr = (gr - 128) * 1.38 + 118;
+          r = g = b = gr;
+        } else if (f === 'bw') {
+          const gr = 0.299 * r + 0.587 * g + 0.114 * b;
+          r = g = b = gr > 185 ? 255 : (gr < 130 ? 0 : (gr - 130) * (255 / 55));
+        }
+
+        r = cf * (r + bright - 128) + 128;
+        g = cf * (g + bright - 128) + 128;
+        b = cf * (b + bright - 128) + 128;
+        d[i] = Math.min(255, Math.max(0, r));
+        d[i+1] = Math.min(255, Math.max(0, g));
+        d[i+2] = Math.min(255, Math.max(0, b));
       }
       ctx.putImageData(id, 0, 0);
-      if (f === 'magic' || f === 'bw' || f === 'colorhd') {
-        const amt = f === 'bw' ? 0.7 : (f === 'magic' ? 0.5 : 0.28);
+      if (f === 'magic' || f === 'bw' || f === 'gray' || f === 'colorhd') {
+        const amt = f === 'bw' ? 0.75 : (f === 'magic' ? 0.65 : (f === 'gray' ? 0.55 : 0.35));
         applySharpenFilter(ctx, out.width, out.height, amt);
       }
     }
@@ -2103,7 +2147,7 @@
     }
     const pageObj = {
       url: finalDataUrl,
-      rawUrl: editingExistingPage ? (existingRawUrl || currentRawDataUrl) : (currentRawDataUrl || finalDataUrl),
+      rawUrl: editingExistingPage ? (existingRawUrl || currentRawDataUrl) : (await compressRawForStorage(currentRawDataUrl || finalDataUrl)),
       corners: JSON.parse(JSON.stringify(corners)),
       filter: currentFilter,
       sizeKB: approxKB,
