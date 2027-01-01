@@ -236,7 +236,7 @@
     }
     .f-chip.active { border-color: #14b8a6; color: #fff; background: #0f766e; }
 
-    .slider-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 6px; font-size: 0.74em; color: #cbd5e1; }
+    .slider-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-bottom: 6px; font-size: 0.72em; color: #cbd5e1; }
     .slider-grid input[type="range"] { width: 100%; accent-color: #14b8a6; }
 
     .sub-panel {
@@ -494,6 +494,9 @@
       </label>
       <label>कॉन्ट्रास्ट: <span id="cVal">0</span>
         <input type="range" id="contrastSlider" min="-40" max="60" value="0" oninput="updateFilterSliders()" />
+      </label>
+      <label>रंग (Sat): <span id="sVal">0</span>
+        <input type="range" id="saturationSlider" min="-50" max="60" value="0" oninput="updateFilterSliders()" />
       </label>
     </div>
 
@@ -1908,8 +1911,10 @@
     dCtx.putImageData(dstData, 0, 0);
     document.getElementById('brightnessSlider').value = 0;
     document.getElementById('contrastSlider').value = 0;
+    document.getElementById('saturationSlider').value = 0;
     document.getElementById('bVal').textContent = '0';
     document.getElementById('cVal').textContent = '0';
+    document.getElementById('sVal').textContent = '0';
     closeView('cropModal');
     document.getElementById('filterModal').classList.add('open');
     setFilter(currentFilter);
@@ -1945,6 +1950,7 @@
   function updateFilterSliders() {
     document.getElementById('bVal').textContent = document.getElementById('brightnessSlider').value;
     document.getElementById('cVal').textContent = document.getElementById('contrastSlider').value;
+    document.getElementById('sVal').textContent = document.getElementById('saturationSlider').value;
     setFilter(currentFilter);
   }
 
@@ -1976,8 +1982,8 @@
   }
 
   function computeAutoWhiteBalance(d) {
-    // Global paper tone + Auto White Balance (removes blue/grey cast & paper fold shadows without grid blocks)
-    const step = 16; // sample every 4th pixel
+    // Balanced White Balance: caps max gain at 1.18 so skies, posters & white text never blow out
+    const step = 16;
     const rs = [], gs = [], bs = [], lums = [];
     for (let i = 0; i < d.length; i += step) {
       const r = d[i], g = d[i + 1], b = d[i + 2];
@@ -1990,15 +1996,16 @@
     lums.sort((a, b) => a - b);
     const idx95 = Math.min(lums.length - 1, Math.floor(lums.length * 0.95));
     const p95 = lums[idx95] || 235;
-    const wbR = Math.max(120, rs[idx95] || 235);
-    const wbG = Math.max(120, gs[idx95] || 235);
-    const wbB = Math.max(120, bs[idx95] || 235);
+    const wbR = Math.max(140, rs[idx95] || 235);
+    const wbG = Math.max(140, gs[idx95] || 235);
+    const wbB = Math.max(140, bs[idx95] || 235);
+    const maxGain = 1.18;
     return {
       p95,
-      gainR: Math.min(1.55, 250 / wbR),
-      gainG: Math.min(1.55, 250 / wbG),
-      gainB: Math.min(1.55, 250 / wbB),
-      gain: Math.min(1.50, Math.max(1.0, 250 / Math.max(160, p95)))
+      gainR: Math.min(maxGain, Math.max(0.95, 245 / wbR)),
+      gainG: Math.min(maxGain, Math.max(0.95, 245 / wbG)),
+      gainB: Math.min(maxGain, Math.max(0.95, 245 / wbB)),
+      gain: Math.min(maxGain, Math.max(1.0, 245 / Math.max(185, p95)))
     };
   }
 
@@ -2011,71 +2018,68 @@
 
     const bright = Number(document.getElementById('brightnessSlider').value);
     const cont = Number(document.getElementById('contrastSlider').value);
+    const satSlider = Number(document.getElementById('saturationSlider')?.value || 0);
 
-    if (f !== 'original' || bright !== 0 || cont !== 0) {
+    if (f !== 'original' || bright !== 0 || cont !== 0 || satSlider !== 0) {
       const id = ctx.getImageData(0, 0, out.width, out.height), d = id.data;
       const cf = (259 * (cont + 255)) / (255 * (259 - cont));
       const wb = computeAutoWhiteBalance(d);
+      const userSatFactor = 1 + (satSlider / 100);
 
       for (let i = 0; i < d.length; i += 4) {
         let r = d[i], g = d[i + 1], b = d[i + 2];
 
         if (f === 'magic') {
-          // 1. Exposure lift + Auto White Balance (removes blue/grey cast & folds)
-          r = Math.min(255, r * wb.gainR);
-          g = Math.min(255, g * wb.gainG);
-          b = Math.min(255, b * wb.gainB);
+          // 1. Balanced Gamma lift + capped White Balance (no blown-out highlights!)
+          r = Math.pow(Math.min(1, (r * wb.gainR) / 255), 0.92) * 255;
+          g = Math.pow(Math.min(1, (g * wb.gainG) / 255), 0.92) * 255;
+          b = Math.pow(Math.min(1, (b * wb.gainB) / 255), 0.92) * 255;
 
           const avg = (r + g + b) / 3;
           const maxC = Math.max(r, g, b);
           const minC = Math.min(r, g, b);
           const chroma = maxC - minC;
 
-          // 2. Clean pure white background (removes paper folds & shadows smoothly)
-          if (avg > 182 && chroma < 38) {
+          if (avg > 205 && chroma < 28) {
+            // Pure white paper background for documents without erasing white poster text
             r = g = b = 255;
-          } else if (chroma < 32 && avg <= 182) {
-            // 3. Darken printed/written text & table lines sharply (neutral dark ink)
+          } else if (chroma < 26 && avg <= 205) {
+            // Crisp neutral dark text & table lines
             let gr = 0.299 * r + 0.587 * g + 0.114 * b;
-            gr = Math.max(0, (gr - 115) * 1.75 + 75);
+            gr = Math.max(0, (gr - 120) * 1.48 + 95);
             r = g = b = gr;
           } else {
-            // Keep real stamps/signatures/posters vivid without blocks
-            const cAmt = chroma > 40 ? 1.18 : 1.25;
-            r = (r - 128) * cAmt + 120;
-            g = (g - 128) * cAmt + 120;
-            b = (b - 128) * cAmt + 120;
-            if (chroma > 28) {
-              const na = (r + g + b) / 3;
-              const sat = chroma > 65 ? 1.12 : 1.22;
-              r = na + (r - na) * sat;
-              g = na + (g - na) * sat;
-              b = na + (b - na) * sat;
-            }
+            // Vivid, natural colors for posters, stamps & photos (CamScanner style)
+            r = (r - 128) * 1.15 + 125;
+            g = (g - 128) * 1.15 + 125;
+            b = (b - 128) * 1.15 + 125;
+            const na = (r + g + b) / 3;
+            const sat = chroma > 60 ? 1.12 : 1.22;
+            r = na + (r - na) * sat;
+            g = na + (g - na) * sat;
+            b = na + (b - na) * sat;
           }
         } else if (f === 'colorhd') {
-          r = Math.min(255, r * Math.min(1.25, wb.gainR));
-          g = Math.min(255, g * Math.min(1.25, wb.gainG));
-          b = Math.min(255, b * Math.min(1.25, wb.gainB));
-          r = (r - 128) * 1.14 + 128;
-          g = (g - 128) * 1.14 + 128;
-          b = (b - 128) * 1.14 + 128;
+          r = Math.pow(Math.min(1, (r * wb.gainR) / 255), 0.95) * 255;
+          g = Math.pow(Math.min(1, (g * wb.gainG) / 255), 0.95) * 255;
+          b = Math.pow(Math.min(1, (b * wb.gainB) / 255), 0.95) * 255;
+          r = (r - 128) * 1.10 + 128;
+          g = (g - 128) * 1.10 + 128;
+          b = (b - 128) * 1.10 + 128;
           const na = (r + g + b) / 3;
           r = na + (r - na) * 1.15;
           g = na + (g - na) * 1.15;
           b = na + (b - na) * 1.15;
         } else if (f === 'natural') {
-          r = Math.min(255, r * Math.min(1.3, wb.gain) + 6);
-          g = Math.min(255, g * Math.min(1.3, wb.gain) + 6);
-          b = Math.min(255, b * Math.min(1.3, wb.gain) + 6);
-          r = (r - 128) * 1.08 + 132;
-          g = (g - 128) * 1.08 + 132;
-          b = (b - 128) * 1.08 + 132;
+          // Gentle Lighten: keeps details & white text intact
+          r = Math.pow(Math.min(1, (r * wb.gain) / 255), 0.88) * 255;
+          g = Math.pow(Math.min(1, (g * wb.gain) / 255), 0.88) * 255;
+          b = Math.pow(Math.min(1, (b * wb.gain) / 255), 0.88) * 255;
         } else if (f === 'gray') {
           let gr = 0.299 * r + 0.587 * g + 0.114 * b;
           gr = Math.min(255, gr * wb.gain);
-          if (gr > 205) gr = 255;
-          else gr = (gr - 128) * 1.38 + 116;
+          if (gr > 210) gr = 255;
+          else gr = (gr - 128) * 1.32 + 118;
           r = g = b = gr;
         } else if (f === 'bw') {
           let gr = 0.299 * r + 0.587 * g + 0.114 * b;
@@ -2083,6 +2087,15 @@
           r = g = b = gr > 185 ? 255 : (gr < 128 ? 0 : (gr - 128) * (255 / 57));
         }
 
+        // Apply user Saturation slider
+        if (satSlider !== 0 && f !== 'gray' && f !== 'bw') {
+          const sa = (r + g + b) / 3;
+          r = sa + (r - sa) * userSatFactor;
+          g = sa + (g - sa) * userSatFactor;
+          b = sa + (b - sa) * userSatFactor;
+        }
+
+        // Apply user Brightness & Contrast sliders
         r = cf * (r + bright - 128) + 128;
         g = cf * (g + bright - 128) + 128;
         b = cf * (b + bright - 128) + 128;
@@ -2092,7 +2105,7 @@
       }
       ctx.putImageData(id, 0, 0);
       if (f === 'magic' || f === 'bw' || f === 'gray' || f === 'colorhd') {
-        const amt = f === 'bw' ? 0.72 : (f === 'magic' ? 0.52 : (f === 'gray' ? 0.52 : 0.30));
+        const amt = f === 'bw' ? 0.68 : (f === 'magic' ? 0.40 : (f === 'gray' ? 0.48 : 0.25));
         applySharpenFilter(ctx, out.width, out.height, amt);
       }
     }
@@ -2358,6 +2371,9 @@
       navigator.serviceWorker.register('./sw.js').catch(() => {});
     });
   }
+
+  // Background preload OpenCV.js for instant Auto-Detect
+  setTimeout(() => { if (navigator.onLine) ensureOpenCV(() => {}); }, 2500);
 
   // सुरुवात: आधी लॉगिन सेशन तपासा
   (async function initApp() {
